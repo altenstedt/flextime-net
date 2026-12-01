@@ -396,11 +396,22 @@ public class Installer(DeviceCode deviceCode)
             return 1;
         }
 
-        var (code, error) = await Run(Systemctl, "--user", "enable", "--now", ListenUnit, SyncTimer);
+        var (code, error) = await Run(Systemctl, "--user", "enable", ListenUnit, SyncTimer);
 
         if (code != 0)
         {
             Console.Error.WriteLine($"systemctl enable failed: {error}");
+            return 1;
+        }
+
+        // Restart rather than start, so that install doubles as upgrade:
+        // start leaves a running listen alone, on the old binary and the
+        // old command line.  Restart starts one that is not running.
+        (code, error) = await Run(Systemctl, "--user", "restart", ListenUnit, SyncTimer);
+
+        if (code != 0)
+        {
+            Console.Error.WriteLine($"systemctl restart failed: {error}");
             return 1;
         }
 
@@ -490,6 +501,15 @@ public class Installer(DeviceCode deviceCode)
             finally
             {
                 File.Delete(path);
+            }
+
+            // A running listen goes on, on the old binary, and /Run starts
+            // no second one (IgnoreNew); end it first so that install
+            // doubles as upgrade.  Fails harmlessly when none is running,
+            // and the new listen waits for the lock it held.
+            if (name == ListenTask)
+            {
+                await Run(Schtasks, "/End", "/TN", name);
             }
 
             // The logon trigger fires at the next logon; start now as well.
