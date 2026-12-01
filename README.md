@@ -48,7 +48,13 @@ Run the daemon at every login with:
 
     flextimed install           # listen, and sync --once every 20m
     flextimed install --every 1h
+    flextimed install --measure-on-sleep
     flextimed uninstall         # measurements and sign-in are kept
+
+`--measure-on-sleep` (macOS and Linux) measures once more as the
+computer goes to sleep, so closing the lid in the middle of a minute
+still counts it; it skips that measurement when the screen was locked
+first.
 
 On macOS that is two launchd agents, `se.flextime.listen` and
 `se.flextime.sync`, in `~/Library/LaunchAgents`, logging to
@@ -56,7 +62,8 @@ On macOS that is two launchd agents, `se.flextime.listen` and
 `flextime-listen.service` and `flextime-sync.timer`; on Windows two
 scheduled tasks, and there `--time-zone` is required.  Run without a
 command, `flextimed` shows the installation and whether it is healthy;
-`--days` also lists the latest days.
+`flextimed status --days 7` also lists the latest seven days, and
+`--days 0` lists every day on disk.
 
 `flextimed stop` stops `listen`, across logins, until `flextimed
 start`; sync keeps going.  To leave a stretch out for a while instead:
@@ -157,8 +164,8 @@ as Claude Code, to read your hours with `data`, `computers` and `export`
 and what the numbers mean.  It only reads, and leaves reporting to you
 and the agent.  It follows the open Agent Skills format.  `--install`
 writes it to `~/.agents/skills/flextime`, the folder several agents
-share, and links `~/.claude/skills/flextime` to it for Claude Code,
-which reads only its own folder; `-o` writes it to another folder.  The
+share, and, when `~/.claude` exists, links `~/.claude/skills/flextime`
+to it for Claude Code, which reads only its own folder; `-o` writes it to another folder.  The
 skill is built into flextimed, so install it again after an update.
 
 The program uses D-Bus on Linux, and
