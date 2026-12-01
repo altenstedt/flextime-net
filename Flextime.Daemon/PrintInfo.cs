@@ -105,6 +105,14 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
 
             lines.Add(Row("Location", new(null, LocationStatus(location), Tone.Plain)));
 
+            // Only while listen runs, and not on Windows, where the
+            // session lock measures instead.
+            if (listen.BeforeSleep is { } beforeSleep)
+            {
+                lines.Add(Row("Measure on sleep", new(null, BeforeSleepStatus(beforeSleep),
+                    beforeSleep == "failed" ? Tone.Warn : Tone.Plain)));
+            }
+
             // What it is and where, for looking up now and then.
             lines.Add(new Line(null, "", Tone.Plain));
             lines.Add(Row("Hostname", new(null, TerminalText.Clean(computer.Hostname), Tone.Plain)));
@@ -296,7 +304,7 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
     {
         var text = colour ? Paint(line.Text, line.Tone) : line.Text;
 
-        return line.Label is null ? text ?? "" : $"{line.Label,-16}:  {text}";
+        return line.Label is null ? text ?? "" : $"{line.Label,-17}:  {text}";
     }
 
     // While the server calls run, the block as a live Spectre region,
@@ -336,7 +344,7 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
 
             if (line.Label is not null)
             {
-                paragraph.Append($"{line.Label,-16}:  ");
+                paragraph.Append($"{line.Label,-17}:  ");
             }
 
             return paragraph.Append(line.Text, colour ? ToneStyle(line.Tone) : Style.Plain);
@@ -615,9 +623,12 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
             // Read as listen reads it, so this says what listen does.
             var pause = new PauseReader(new PauseFileSource(StateFiles.PausePath)).Check(DateTimeOffset.UtcNow);
 
+            var beforeSleep = StateFiles.TryRead(StateFiles.SleepPath) is [var sleep, ..] ? TerminalText.Clean(sleep) : null;
+
             return new StatusListenDataContract("running", zone, null, lastMinute,
                 pause.IsPaused ? pause.End : null,
-                pause.State == PauseState.Invalid ? TerminalText.Clean(pause.Problem ?? "") : null);
+                pause.State == PauseState.Invalid ? TerminalText.Clean(pause.Problem ?? "") : null,
+                beforeSleep);
         }
 
         // Written by the stop command; removed by start.
@@ -657,6 +668,14 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
         listenZone is null || listenZone == ianaId
             ? shown
             : $"{shown}, listen records in {TerminalText.Clean(listenZone)}";
+
+    public static string BeforeSleepStatus(string state) => state switch
+    {
+        "on" => "On",
+        "off" => "Off",
+        "failed" => "Off, could not start; see the logs",
+        _ => state,
+    };
 
     private static string LocationStatus(StatusLocationDataContract location)
     {
@@ -806,7 +825,8 @@ public record StatusListenDataContract(
     string? StoppedOn,
     DateTimeOffset? LastMinute,
     DateTimeOffset? PausedUntil = null,
-    string? PauseIgnored = null);
+    string? PauseIgnored = null,
+    string? BeforeSleep = null);
 
 public record StatusSyncDataContract(string State, string? Every, string? InstalledOn, DateTimeOffset? LastRun = null);
 

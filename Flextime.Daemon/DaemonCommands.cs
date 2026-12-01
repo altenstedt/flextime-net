@@ -321,10 +321,12 @@ public class DaemonCommands(
     /// <summary>Record use once a minute, and the place when location is on</summary>
     /// <param name="timeZone">-t, Time zone used.</param>
     /// <param name="ignoreSessionLocked">Keep measuring while locked.</param>
+    /// <param name="measureOnSleep">Measure once more just before sleep.</param>
     /// <param name="logSummaryInterval">Log a summary this often (default: 1h).</param>
     public async Task Listen(
         [HideDefaultValue] string? timeZone = null,
         bool ignoreSessionLocked = false,
+        bool measureOnSleep = false,
         [HideDefaultValue] string? logSummaryInterval = null,
         CancellationToken cancellationToken = default)
     {
@@ -423,6 +425,7 @@ public class DaemonCommands(
         var monitor = new UserInputMonitor(monitorLogger, new UserInputMonitorOptions
         {
             IgnoreSessionLocked = ignoreSessionLocked,
+            MeasureOnSleep = measureOnSleep,
             TimeZone = timeZone,
             LogSummaryInterval = interval,
             // Seen from use: in Hamburg, listen had moved to Berlin but
@@ -441,6 +444,12 @@ public class DaemonCommands(
         {
             logger.LogCritical("{Message}", exception.Message);
             return;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            StateFiles.Write(StateFiles.SleepPath,
+                !measureOnSleep ? "off" : monitor.WatchingSleep ? "on" : "failed");
         }
 
         var version = VersionHelper.GetVersion();
@@ -469,7 +478,8 @@ public class DaemonCommands(
     /// <summary>Install listen and sync as services that start at logon</summary>
     /// <param name="timeZone">-t, Time zone used. Required on Windows.</param>
     /// <param name="every">Sync interval, for example 20m (default: 20m).</param>
-    public async Task<int> Install([HideDefaultValue] string? timeZone = null, [HideDefaultValue] string? every = null)
+    /// <param name="measureOnSleep">Measure once more just before sleep.</param>
+    public async Task<int> Install([HideDefaultValue] string? timeZone = null, [HideDefaultValue] string? every = null, bool measureOnSleep = false)
     {
         logger.LogDebug("Install invoked.");
 
@@ -478,7 +488,7 @@ public class DaemonCommands(
             return 1;
         }
 
-        return await installer.Install(timeZone, everyValue ?? TimeSpan.FromMinutes(20));
+        return await installer.Install(timeZone, everyValue ?? TimeSpan.FromMinutes(20), measureOnSleep);
     }
 
     // Left null when nothing was written, so each caller keeps its own

@@ -6,6 +6,12 @@ public record UserInputMonitorOptions
 
     public bool IgnoreSessionLocked { get; init; }
 
+    /// <summary>
+    /// Measure once more as the computer goes to sleep (macOS and Linux),
+    /// holding the sleep for at most <see cref="SleepWatch.Hold"/>.
+    /// </summary>
+    public bool MeasureOnSleep { get; init; }
+
     public string? TimeZone { get; init; }
 
     /// <summary>

@@ -19,6 +19,14 @@ public static class StateFiles
     public static readonly string StopPath = Path.Combine(Folder, "stop.txt");
 
     /// <summary>
+    /// Whether the running listen measures before sleep: on, off, or
+    /// failed when asked to but the watch did not start.  Written at its
+    /// start and, like listen.txt, trusted only while it holds the lock.
+    /// Not written on Windows, where the session lock does it.
+    /// </summary>
+    public static readonly string SleepPath = Path.Combine(Folder, "sleep.txt");
+
+    /// <summary>
     /// When a scheduled sync --once last started, in Unix seconds.  The
     /// status command compares it with the newest measurement, to tell a
     /// schedule the system no longer runs.  Not guarded by a lock: it is

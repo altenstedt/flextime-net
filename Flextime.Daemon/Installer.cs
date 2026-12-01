@@ -44,7 +44,7 @@ public class Installer(DeviceCode deviceCode)
     [DllImport("/usr/lib/libSystem.B.dylib")]
     private static extern uint getuid();
 
-    public async Task<int> Install(string? timeZone, TimeSpan every)
+    public async Task<int> Install(string? timeZone, TimeSpan every, bool measureOnSleep = false)
     {
         ClearPause();
 
@@ -81,6 +81,11 @@ public class Installer(DeviceCode deviceCode)
         if (!string.IsNullOrEmpty(timeZone))
         {
             listenCommand.AddRange(["--time-zone", timeZone]);
+        }
+
+        if (measureOnSleep)
+        {
+            listenCommand.Add("--measure-on-sleep");
         }
 
         List<string> syncCommand = [executable, "sync", "--once"];

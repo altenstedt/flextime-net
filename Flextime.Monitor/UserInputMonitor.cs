@@ -78,6 +78,17 @@ public class UserInputMonitor(
     // limit, for an unlock that took no key or mouse input.
     private (DateTimeOffset Wall, long Monotonic)? lastScheduledRead;
 
+    // Set when listen is asked to measure before sleep.
+    private IAsyncDisposable? sleepWatch;
+
+    // Whether a sleep since the last scheduled read was already logged.
+    // The maintenance wakes in the night sleep again every quarter of
+    // an hour or so, each with the same reason for no measurement.
+    private bool sleepLogged;
+
+    /// <summary>Whether a sleep watch started; see <see cref="SleepWatch"/>.</summary>
+    public bool WatchingSleep => sleepWatch != null;
+
     private int networkGeneration;
 
     // Whether measuring is paused.  Changes only in Begin and the Run
@@ -113,6 +124,11 @@ public class UserInputMonitor(
 
             idleMonitor = new IdleMonitor.DBus.IdleMonitor(connection, "org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core");
             screenSaverMonitor = new IdleMonitor.DBus.ScreenSaver(connection, "org.gnome.Mutter.IdleMonitor", "/org/gnome/ScreenSaver");
+        }
+
+        if (options.MeasureOnSleep)
+        {
+            sleepWatch = await SleepWatch.Start(MeasureOnSleep, logger);
         }
 
         if (!options.IgnoreSessionLocked) {
@@ -327,6 +343,12 @@ public class UserInputMonitor(
     /// <summary>Stops measuring; a paused listen writes nothing.</summary>
     public async Task End()
     {
+        if (sleepWatch != null)
+        {
+            await sleepWatch.DisposeAsync();
+            sleepWatch = null;
+        }
+
         if (!pauseGate.Paused)
         {
             await MarkStop();
@@ -423,7 +445,31 @@ public class UserInputMonitor(
         return Mark(Measurement.Types.Kind.Stop);
     }
 
-    private async Task Mark(Measurement.Types.Kind kind, bool wake = false, bool scheduled = false)
+    // How recent the last input must be for the measurement just before
+    // sleep to count: input since the last scheduled read, which counted
+    // what came before it, and never more than the old limit.  The tick
+    // after the wake is too late for it: by then the input is as old as
+    // the sleep.  A wall clock set back gives no window to go by.
+    public static TimeSpan SleepLimit(TimeSpan interval, TimeSpan? sinceLastRead)
+    {
+        var limit = interval * 1.2;
+
+        return sinceLastRead is { } elapsed && elapsed >= TimeSpan.Zero && elapsed + ReadMargin < limit
+            ? elapsed + ReadMargin
+            : limit;
+    }
+
+    /// <summary>
+    /// Measures right before the computer sleeps.  Gives up rather than
+    /// wait for a measurement in progress, and drops a read that only
+    /// comes after the wake.
+    /// </summary>
+    public Task MeasureOnSleep()
+    {
+        return Mark(Measurement.Types.Kind.Measurement, beforeSleep: DateTimeOffset.UtcNow);
+    }
+
+    private async Task Mark(Measurement.Types.Kind kind, bool wake = false, bool scheduled = false, DateTimeOffset? beforeSleep = null)
     {
         // Nothing at all is recorded while paused.
         if (pauseGate.Paused)
@@ -431,7 +477,19 @@ public class UserInputMonitor(
             return;
         }
 
-        await markSemaphore.WaitAsync();
+        if (beforeSleep != null)
+        {
+            // A tick can be waiting for the network; the sleep will not.
+            if (!await markSemaphore.WaitAsync(SleepWatch.Hold))
+            {
+                logger.LogInformation("A measurement was in progress; none taken before sleep.");
+                return;
+            }
+        }
+        else
+        {
+            await markSemaphore.WaitAsync();
+        }
 
         try
         {
@@ -442,7 +500,7 @@ public class UserInputMonitor(
                 return;
             }
 
-            await MarkCore(kind, wake, scheduled);
+            await MarkCore(kind, wake, scheduled, beforeSleep);
         }
         finally
         {
@@ -450,7 +508,7 @@ public class UserInputMonitor(
         }
     }
 
-    private async Task MarkCore(Measurement.Types.Kind kind, bool wake, bool scheduled)
+    private async Task MarkCore(Measurement.Types.Kind kind, bool wake, bool scheduled, DateTimeOffset? beforeSleep)
     {
         // Stamped before the read and measured after it, so that a slow
         // read (D-Bus, on a busy desktop) widens the window rather than
@@ -524,17 +582,72 @@ public class UserInputMonitor(
         // Right after the read, before a locked minute returns.
         TimeSpan? sinceLastRead = null;
 
+        if ((scheduled || beforeSleep != null) && lastScheduledRead is { } last)
+        {
+            var wall = DateTimeOffset.UtcNow - last.Wall;
+            var monotonic = Stopwatch.GetElapsedTime(last.Monotonic);
+
+            sinceLastRead = wall < monotonic ? wall : monotonic;
+        }
+
         if (scheduled)
         {
-            if (lastScheduledRead is { } last)
-            {
-                var wall = DateTimeOffset.UtcNow - last.Wall;
-                var monotonic = Stopwatch.GetElapsedTime(last.Monotonic);
+            lastScheduledRead = sessionLocked ? null : readStarted;
+        }
 
-                sinceLastRead = wall < monotonic ? wall : monotonic;
+        if (scheduled || kind == Measurement.Types.Kind.Start)
+        {
+            sleepLogged = false;
+        }
+
+        if (beforeSleep is { } asked)
+        {
+            // The wall clock jumps across the sleep: a read that only
+            // ran after the wake would stamp the wake, not the input.
+            if (DateTimeOffset.UtcNow - asked > SleepWatch.Hold)
+            {
+                logger.LogInformation("The read before sleep came too late; dropped.");
+                return;
             }
 
-            lastScheduledRead = sessionLocked ? null : readStarted;
+            var logReason = !sleepLogged;
+
+            sleepLogged = true;
+
+            // The lock is not asked.  It cannot be told apart here:
+            // closing the lid starts a lock as the sleep is announced,
+            // and macOS sends no unlock, so after unlocking for a moment
+            // (a locked screen after a call, or the lid opened briefly)
+            // the last read still says locked.  Finding the unlock would
+            // mean polling while locked.  The cost: input only at the
+            // lock screen in the minute before a sleep counts as use.
+            // Rare, and one minute at most past the last block, or the
+            // gap to it when that is within the idle limit.
+            var sleepLimit = SleepLimit(interval, sinceLastRead);
+
+            if (idle >= sleepLimit)
+            {
+                if (logReason)
+                {
+                    logger.LogInformation("No input since the last read; {Seconds}s idle before sleep.", idle.TotalSeconds);
+                }
+            }
+            else
+            {
+                logger.LogInformation("Measurement before sleep with {Seconds}s idle.", idle.TotalSeconds);
+
+                measurements.Add(new Measurement
+                {
+                    Idle = (uint)idle.TotalSeconds,
+                    Kind = kind,
+                    Timestamp = (uint)DateTimeOffset.Now.ToUnixTimeSeconds()
+                });
+
+                FlushMeasurements();
+                lastLogSummaryCount++;
+            }
+
+            return;
         }
 
         // After the idle read, which a wait for the network after a wake

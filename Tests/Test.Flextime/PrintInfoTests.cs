@@ -181,7 +181,7 @@ public class PrintInfoTests
     public void The_json_names_stay_put()
     {
         var json = PrintInfo.ToJson(new StatusDataContract(
-            new StatusListenDataContract("running", "Europe/Stockholm", null, Now),
+            new StatusListenDataContract("running", "Europe/Stockholm", null, Now, BeforeSleep: "on"),
             new StatusSyncDataContract("scheduled", "00:01:00", "2026-10-28"),
             new StatusSignInDataContract("yes", "Name", "name@example.com"),
             new StatusServerDataContract(2, 1, null, [new StatusDayDataContract(Today, "canSync", false)]),
@@ -199,7 +199,7 @@ public class PrintInfoTests
 
         // One line in the output; broken here at the top-level names.
         const string expected = """
-            {"listen":{"state":"running","zone":"Europe/Stockholm","stoppedOn":null,"lastMinute":"2026-11-12T15:00:00+01:00","pausedUntil":null,"pauseIgnored":null},
+            {"listen":{"state":"running","zone":"Europe/Stockholm","stoppedOn":null,"lastMinute":"2026-11-12T15:00:00+01:00","pausedUntil":null,"pauseIgnored":null,"beforeSleep":"on"},
             "sync":{"state":"scheduled","every":"00:01:00","installedOn":"2026-10-28","lastRun":null},
             "signedIn":{"state":"yes","name":"Name","email":"name@example.com"},
             "serverData":{"days":2,"outOfSync":1,"error":null,"items":[{"date":"2026-11-12","status":"canSync","inSync":false}]},

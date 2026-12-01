@@ -45,6 +45,34 @@ public class UserInputMonitorTests
     }
 
     [Theory]
+    // Shortly after a read: only input since it, which that read did
+    // not count.
+    [InlineData(0, 2)]
+    [InlineData(40, 42)]
+    // Close to the next tick, or no read to go by: the old limit.
+    [InlineData(70, 72)]
+    [InlineData(3600, 72)]
+    [InlineData(null, 72)]
+    [InlineData(-3600, 72)]
+    public void Before_sleep_counts_input_since_the_last_read(int? seconds, int expected)
+    {
+        var since = seconds is { } s ? TimeSpan.FromSeconds(s) : (TimeSpan?)null;
+
+        Assert.Equal(TimeSpan.FromSeconds(expected), UserInputMonitor.SleepLimit(Interval, since));
+    }
+
+    [Fact]
+    public void Input_between_ticks_counts_before_sleep()
+    {
+        // Read at :00, input at :20, lid closed at :40.
+        var limit = UserInputMonitor.SleepLimit(Interval, TimeSpan.FromSeconds(40));
+
+        Assert.True(TimeSpan.FromSeconds(20) < limit);
+        // Input before :00 was the last read's to count.
+        Assert.False(TimeSpan.FromSeconds(45) < limit);
+    }
+
+    [Theory]
     // A delay that ended a little early is still in its minute, and the
     // next tick is a minute on, not the same minute again.
     [InlineData("2026-10-28T08:01:00.2400000Z", "2026-10-28T08:02:00.2500000Z")]
