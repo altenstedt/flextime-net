@@ -62,8 +62,15 @@ public class UserInputMonitor(
     private IdleMonitor.DBus.ScreenSaver? screenSaverMonitor;
 
     private IntPtr sessionScreenIsLockedString = IntPtr.Zero;
+    private IntPtr sessionScreenLockedTimeString = IntPtr.Zero;
 
     private bool sessionLocked;
+
+    // When the lock in force began, or null while unlocked.  macOS
+    // tells it (CGSSessionScreenLockedTime, whole seconds); elsewhere it
+    // is when the lock event came, and long ago for a lock found at
+    // start.  Read only by the measurement before sleep.
+    private DateTimeOffset? lockedSince;
 
     // Set by the first lock or unlock event, so that the state read at
     // start does not overwrite an event that arrived while it was read.
@@ -240,6 +247,11 @@ public class UserInputMonitor(
                 const string Key = "CGSSessionScreenIsLocked";
                 var pointer = Marshal.StringToHGlobalUni(Key);
                 sessionScreenIsLockedString = CGSession.CFStringCreateWithCharacters(IntPtr.Zero, pointer, Key.Length);
+
+                // Only there while locked, like the key above.
+                const string TimeKey = "CGSSessionScreenLockedTime";
+                var timePointer = Marshal.StringToHGlobalUni(TimeKey);
+                sessionScreenLockedTimeString = CGSession.CFStringCreateWithCharacters(IntPtr.Zero, timePointer, TimeKey.Length);
             }
         }
     }
@@ -248,6 +260,17 @@ public class UserInputMonitor(
     {
         lock (sessionLockGate)
         {
+            // Windows asks again every minute: a lock that goes on keeps
+            // the time it began.
+            if (!locked)
+            {
+                lockedSince = null;
+            }
+            else if (!sessionLocked || lockedSince == null)
+            {
+                lockedSince = DateTimeOffset.UtcNow;
+            }
+
             sessionLocked = locked;
             sessionLockChanged = true;
         }
@@ -260,6 +283,7 @@ public class UserInputMonitor(
             if (!sessionLockChanged)
             {
                 sessionLocked = locked;
+                lockedSince = locked ? DateTimeOffset.MinValue : null;
             }
         }
     }
@@ -450,6 +474,11 @@ public class UserInputMonitor(
     // what came before it, and never more than the old limit.  The tick
     // after the wake is too late for it: by then the input is as old as
     // the sleep.  A wall clock set back gives no window to go by.
+    // How long before the sleep notice the lock that closing the lid
+    // starts may begin: seen at 0 to 1 s, and the time macOS gives is
+    // in whole seconds.
+    private static readonly TimeSpan LidLock = TimeSpan.FromSeconds(5);
+
     public static TimeSpan SleepLimit(TimeSpan interval, TimeSpan? sinceLastRead)
     {
         var limit = interval * 1.2;
@@ -532,6 +561,7 @@ public class UserInputMonitor(
                 // screen to lock, so idle time alone decides, as when
                 // the session lock is ignored.
                 sessionLocked = false;
+                lockedSince = null;
             }
             else
             {
@@ -541,6 +571,12 @@ public class UserInputMonitor(
                     var sessionScreenIsLocked = CGSession.CFDictionaryGetValue(dictionary, sessionScreenIsLockedString);
 
                     sessionLocked = sessionScreenIsLocked != IntPtr.Zero;
+
+                    var lockedTime = sessionLocked ? CGSession.CFDictionaryGetValue(dictionary, sessionScreenLockedTimeString) : IntPtr.Zero;
+
+                    lockedSince = lockedTime != IntPtr.Zero && CGSession.CFNumberGetValue(lockedTime, CGSession.SInt64Type, out var seconds)
+                        ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                        : null;
                 }
                 finally
                 {
@@ -614,15 +650,21 @@ public class UserInputMonitor(
 
             sleepLogged = true;
 
-            // The lock is not asked.  It cannot be told apart here:
-            // closing the lid starts a lock as the sleep is announced,
-            // and macOS sends no unlock, so after unlocking for a moment
-            // (a locked screen after a call, or the lid opened briefly)
-            // the last read still says locked.  Finding the unlock would
-            // mean polling while locked.  The cost: input only at the
-            // lock screen in the minute before a sleep counts as use.
-            // Rare, and one minute at most past the last block, or the
-            // gap to it when that is within the idle limit.
+            // A lock that began well before the sleep was never undone:
+            // the lid opened at the lock screen and closed again, and
+            // opening it is input too.  A newer lock is the one closing
+            // the lid starts as the sleep is announced, after use that
+            // counts.  Without a time for the lock, the input counts.
+            if (sessionLocked && lockedSince is { } since && DateTimeOffset.UtcNow - since > LidLock)
+            {
+                if (logReason)
+                {
+                    logger.LogInformation("Locked since {Since:HH:mm:ss}; no measurement before sleep.", since.ToLocalTime());
+                }
+
+                return;
+            }
+
             var sleepLimit = SleepLimit(interval, sinceLastRead);
 
             if (idle >= sleepLimit)
