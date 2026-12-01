@@ -48,13 +48,13 @@ Run the daemon at every login with:
 
     flextimed install           # listen, and sync --once every 20m
     flextimed install --every 1h
-    flextimed install --measure-on-sleep
     flextimed uninstall         # measurements and sign-in are kept
 
-`--measure-on-sleep` (macOS and Linux) measures once more as the
-computer goes to sleep, so closing the lid in the middle of a minute
-still counts it; it skips that measurement when the screen was locked
-first.
+On macOS and Linux, listen measures once more as the computer goes to
+sleep, so closing the lid in the middle of a minute still counts it;
+it skips that measurement when the screen was locked first.  It holds
+the sleep for at most a second, and the system lets it go on anyway
+after a few seconds.  `install --no-measure-on-sleep` turns it off.
 
 On macOS that is two launchd agents, `se.flextime.listen` and
 `se.flextime.sync`, in `~/Library/LaunchAgents`, logging to

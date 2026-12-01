@@ -321,15 +321,19 @@ public class DaemonCommands(
     /// <summary>Record use once a minute, and the place when location is on</summary>
     /// <param name="timeZone">-t, Time zone used.</param>
     /// <param name="ignoreSessionLocked">Keep measuring while locked.</param>
-    /// <param name="measureOnSleep">Measure once more just before sleep.</param>
+    /// <param name="noMeasureOnSleep">Do not measure once more just before sleep.</param>
+    /// <param name="measureOnSleep">The default now; still taken from older service files.</param>
     /// <param name="logSummaryInterval">Log a summary this often (default: 1h).</param>
     public async Task Listen(
         [HideDefaultValue] string? timeZone = null,
         bool ignoreSessionLocked = false,
-        bool measureOnSleep = false,
+        bool noMeasureOnSleep = false,
+        [Hidden] bool measureOnSleep = false,
         [HideDefaultValue] string? logSummaryInterval = null,
         CancellationToken cancellationToken = default)
     {
+        // measureOnSleep is ignored: services installed by 7.27 pass it,
+        // and listen must still start from them until they are reinstalled.
         logger.LogDebug("Listen invoked.");
 
         if (!TryReadInterval(logSummaryInterval, out var logSummaryIntervalValue))
@@ -425,7 +429,7 @@ public class DaemonCommands(
         var monitor = new UserInputMonitor(monitorLogger, new UserInputMonitorOptions
         {
             IgnoreSessionLocked = ignoreSessionLocked,
-            MeasureOnSleep = measureOnSleep,
+            MeasureOnSleep = !noMeasureOnSleep,
             TimeZone = timeZone,
             LogSummaryInterval = interval,
             // Seen from use: in Hamburg, listen had moved to Berlin but
@@ -449,7 +453,7 @@ public class DaemonCommands(
         if (!OperatingSystem.IsWindows())
         {
             StateFiles.Write(StateFiles.SleepPath,
-                !measureOnSleep ? "off" : monitor.WatchingSleep ? "on" : "failed");
+                noMeasureOnSleep ? "off" : monitor.WatchingSleep ? "on" : "failed");
         }
 
         var version = VersionHelper.GetVersion();
@@ -478,8 +482,9 @@ public class DaemonCommands(
     /// <summary>Install listen and sync as services that start at logon</summary>
     /// <param name="timeZone">-t, Time zone used. Required on Windows.</param>
     /// <param name="every">Sync interval, for example 20m (default: 20m).</param>
-    /// <param name="measureOnSleep">Measure once more just before sleep.</param>
-    public async Task<int> Install([HideDefaultValue] string? timeZone = null, [HideDefaultValue] string? every = null, bool measureOnSleep = false)
+    /// <param name="noMeasureOnSleep">Do not measure once more just before sleep.</param>
+    /// <param name="measureOnSleep">The default now; still accepted.</param>
+    public async Task<int> Install([HideDefaultValue] string? timeZone = null, [HideDefaultValue] string? every = null, bool noMeasureOnSleep = false, [Hidden] bool measureOnSleep = false)
     {
         logger.LogDebug("Install invoked.");
 
@@ -488,7 +493,7 @@ public class DaemonCommands(
             return 1;
         }
 
-        return await installer.Install(timeZone, everyValue ?? TimeSpan.FromMinutes(20), measureOnSleep);
+        return await installer.Install(timeZone, everyValue ?? TimeSpan.FromMinutes(20), !noMeasureOnSleep);
     }
 
     // Left null when nothing was written, so each caller keeps its own
