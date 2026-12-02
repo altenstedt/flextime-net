@@ -28,7 +28,8 @@ public static class LocationHelp
         The maker is a hint. To check a place, look at Here now in the web
         app. A place you have never been should show up as Not named yet.
         If it shows a name you know, the router travels with you, like a
-        phone's hotspot.
+        phone's hotspot. On a train, bus or plane, each vehicle has its own
+        router, so each is a place of its own.
         """;
 }
 

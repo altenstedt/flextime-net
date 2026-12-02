@@ -11,6 +11,9 @@ public enum MakerKind
     // A router made to be carried.
     Travel,
 
+    // Wi-Fi on board a train, bus or plane: each vehicle is a place.
+    OnBoard,
+
     // The network of a virtual machine, the same wherever the host is.
     Virtual,
 }
@@ -82,6 +85,7 @@ public static partial class RouterMakers
             {
                 MakerKind.Phone => $"{maker.Name}, often a phone's hotspot that travels with you",
                 MakerKind.Travel => $"{maker.Name}, a travel router that goes where you go",
+                MakerKind.OnBoard => $"{maker.Name}, Wi-Fi on board a train, bus or plane",
                 MakerKind.Virtual => $"{maker.Name}, a virtual machine's network",
                 _ => maker.Name,
             };

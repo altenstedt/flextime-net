@@ -5,8 +5,8 @@
 #   python3 -I tools/router-makers.py oui.csv > Flextime.Daemon/RouterMakers.Data.cs
 #
 # Only makers that say something about where a router is are kept:
-# phone makers, travel routers, virtual machines and the usual office
-# and home network equipment.  Everything else reads as Unknown.
+# phone makers, travel routers, Wi-Fi on board trains, buses and planes,
+# virtual machines and the usual office and home network equipment.  Everything else reads as Unknown.
 
 import base64
 import csv
@@ -24,6 +24,10 @@ MAKERS = [
     ("Sony", "Phone", r"^Sony Mobile|^Sony Corporation"),
     ("Nokia (HMD)", "Phone", r"^HMD Global"),
     ("GL.iNet", "Travel", r"^GL Technologies"),
+    # Only makers whose prefixes are on board vehicles and nowhere else.
+    ("Icomera", "OnBoard", r"^Icomera"),
+    ("Klas", "OnBoard", r"^Klas Ltd"),
+    ("Thales", "OnBoard", r"^Thales Avionics In-Flight"),
     ("VMware", "Virtual", r"^VMware"),
     ("Parallels", "Virtual", r"^Parallels"),
     ("VirtualBox", "Virtual", r"^PCS Systemtechnik"),
