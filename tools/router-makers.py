@@ -57,6 +57,15 @@ MAKERS = [
     ("Sophos", "Network", r"^Sophos"),
     ("Palo Alto Networks", "Network", r"^Palo Alto Networks"),
     ("Microsoft", "Network", r"^Microsoft"),
+    # Boxes from internet providers.  Technicolor's home arm is now Vantiva.
+    ("Vantiva", "Network", r"^Vantiva"),
+    ("Sercomm", "Network", r"^Sercomm|^SERCOMM"),
+    ("Askey", "Network", r"^ASKEY|^Askey"),
+    ("Nokia", "Network", r"^Nokia Solutions|^Nokia Shanghai Bell"),
+    ("Genexis", "Network", r"^Genexis"),
+    ("Inteno", "Network", r"^Inteno|^IOPSYS"),
+    ("Compal", "Network", r"^Compal Broadband"),
+    ("Starlink", "Network", r"^Space Exploration Technologies"),
 ]
 
 # Prefixes the register does not name usefully.  QEMU's is locally

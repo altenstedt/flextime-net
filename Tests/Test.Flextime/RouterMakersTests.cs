@@ -19,6 +19,9 @@ public class RouterMakersTests
     [InlineData("00:00:00:12:34:56", "Unknown")]
     [InlineData("70:66:b9:12:34:56", "Huawei, often a phone's hotspot that travels with you")]
     [InlineData("e0:06:30:12:34:56", "Huawei")]
+    [InlineData("cc:03:fa:12:34:56", "Vantiva")]
+    [InlineData("34:e3:80:12:34:56", "Genexis")]
+    [InlineData("00:26:12:12:34:56", "Starlink")]
     public void Describe(string mac, string expected)
     {
         Assert.Equal(expected, RouterMakers.Describe(mac));
