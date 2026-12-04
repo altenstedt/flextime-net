@@ -7,6 +7,62 @@ for what each measure is and how noisy it is.
 
 <!-- results: newest first -->
 
+## 2026-12-04 7.27.6 43b7f7e
+
+- Result: `results/2026-12-04-7.27.6-43b7f7e.json`
+- Binary: 16,772,816 bytes; API: flextime-api ef739bb (TestApi)
+- Machine: Mac16,8, Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1 (26B131), mains; load at start { 4.00 5.54 6.10 }
+- History: 690 days, 4694 files, 220,705 measurements
+- Notes: Seven fixes plus four commits: dates read without the culture parser (token expiry, reconcile stamp, cache-file dates, file names), measurement files filtered as listed, the window listed once per pass, and the scheduled sync's skip decided before the host is built. Instructions include about 70 M of sandbox-exec's own start (a bare /usr/bin/true under it is 80 M against 10 M without). Mac in use, mains power.
+
+Medians (p90 in brackets) of 15 runs for startup and sync, 3 for listen (180 s windows).
+
+| Measure | Median | p90 |
+| --- | ---: | ---: |
+| `--version` wall ms | 22.8 | 27.6 |
+| `--version` peak footprint MB | 12.9 | 12.9 |
+| `--help` wall ms | 19.6 | 20.2 |
+| `--help` peak footprint MB | 11.0 | 11.0 |
+| sync no-op CPU ms | 33.3 | 34.7 |
+| sync no-op wall ms | 43 | 45 |
+| sync no-op peak footprint MB | 10.0 | 10.1 |
+| sync no-op instructions (M) | 250 | 251 |
+| sync no-op requests | 0 | 0 |
+| sync new minute CPU ms | 52.5 | 54.2 |
+| sync new minute wall ms | 69 | 74 |
+| sync new minute peak footprint MB | 19.2 | 19.3 |
+| sync new minute instructions (M) | 437 | 438 |
+| sync new minute requests | 2 | 2 |
+| listen idle CPU-s/hour | 0.12 | 0.17 |
+| listen idle package-idle wakeups/min | 0.0 | 0.0 |
+| listen idle interrupt wakeups/min | 6.7 | 7.2 |
+| listen idle instructions (M)/min | 3.1 | 4.0 |
+| listen footprint MB | 16.2 | 16.2 |
+| listen threads | 8 | 10 |
+| listen open fds | 7 | 7 |
+| listen pipes | 2 | 2 |
+| listen `/` open (not cwd) | 0 | 0 |
+| listen under file churn CPU-s/hour | 0.64 | 0.64 |
+| listen under churn interrupt wakeups/min | 7.3 | 7.3 |
+| listen CPU-s/hour added by file churn | 0.49 | |
+
+Requests per sync new minute run:
+
+- GET /{id}/summary?api-version=1.5&since=…: 1
+- PATCH /{id}: 1
+
+
+## 2026-12-04 7.27.6 c2a6181 — the seven fixes, before the startup work
+
+- Result: `results/2026-12-04-7.27.6-c2a6181.json`
+- The seven fixes after the baseline (config watcher off, no HTTP clients
+  for listen, tool pipes closed, sync agent as a background process,
+  hostname once a day, skip an unchanged scheduled sync, no concurrent
+  GC), before the commits measured in 43b7f7e above. The skip removed
+  both requests from a no-op sync but little of its CPU (454 M
+  instructions), and a sync with a new minute rose to 678 M from 602 M.
+  Compare with `perf.py compare`.
+
 ## 2026-12-04 7.27.6 5c945c0 — baseline (7.27.6 + loopback API URI)
 
 - Result: `results/2026-12-04-7.27.6-5c945c0.json`
