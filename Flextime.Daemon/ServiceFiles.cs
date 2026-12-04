@@ -10,7 +10,13 @@ namespace Flextime.Daemon;
 /// </summary>
 public static class ServiceFiles
 {
-    public static string LaunchAgentPlist(string label, IReadOnlyList<string> command, string logPath, bool keepAlive, TimeSpan? startInterval)
+    /// <param name="background">
+    /// Run as a background process, which macOS throttles and lets wait
+    /// for timers that coalesce with others.  For sync, which nobody
+    /// waits on; not for listen, which must answer the sleep notice at
+    /// once.
+    /// </param>
+    public static string LaunchAgentPlist(string label, IReadOnlyList<string> command, string logPath, bool keepAlive, TimeSpan? startInterval, bool background = false)
     {
         var builder = new StringBuilder();
 
@@ -49,6 +55,12 @@ public static class ServiceFiles
             builder.AppendLine($"    <integer>{(int)startInterval.Value.TotalSeconds}</integer>");
         }
 
+        if (background)
+        {
+            builder.AppendLine("    <key>ProcessType</key>");
+            builder.AppendLine("    <string>Background</string>");
+        }
+
         builder.AppendLine("    <key>StandardOutPath</key>");
         builder.AppendLine($"    <string>{SecurityElement.Escape(logPath)}</string>");
         builder.AppendLine("    <key>StandardErrorPath</key>");
@@ -84,6 +96,7 @@ public static class ServiceFiles
          [Service]
          Type=oneshot
          ExecStart={SystemdCommand(command)}
+         Nice=10
 
          """;
 

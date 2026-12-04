@@ -20,6 +20,7 @@ public class ServiceFilesTests
         // Restart on crash only, so that a clean exit does not loop.
         Assert.Contains("<key>SuccessfulExit</key>", plist);
         Assert.DoesNotContain("<key>StartInterval</key>", plist);
+        Assert.DoesNotContain("<key>ProcessType</key>", plist);
     }
 
     [Fact]
@@ -30,6 +31,14 @@ public class ServiceFilesTests
         Assert.Contains("<key>StartInterval</key>", plist);
         Assert.Contains("<integer>1200</integer>", plist);
         Assert.DoesNotContain("<key>KeepAlive</key>", plist);
+    }
+
+    [Fact]
+    public void LaunchAgentPlistForSyncRunsInTheBackground()
+    {
+        var plist = ServiceFiles.LaunchAgentPlist("se.flextime.sync", ["/opt/flextime/flextimed", "sync", "--once"], "/tmp/sync.log", keepAlive: false, startInterval: TimeSpan.FromMinutes(1), background: true);
+
+        Assert.Contains("<key>ProcessType</key>\n    <string>Background</string>", plist.ReplaceLineEndings("\n"));
     }
 
     [Fact]
@@ -60,6 +69,7 @@ public class ServiceFilesTests
 
         Assert.Contains("ExecStart=\"/opt/my tools/flextimed\" sync --once", unit);
         Assert.Contains("Type=oneshot", unit);
+        Assert.Contains("Nice=10", unit);
     }
 
     [Fact]

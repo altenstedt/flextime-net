@@ -267,15 +267,15 @@ public class Installer(DeviceCode deviceCode)
         var domain = $"gui/{getuid()}";
         var failed = false;
 
-        foreach (var (label, command, keepAlive, interval, log) in new[]
+        foreach (var (label, command, keepAlive, interval, log, background) in new[]
                  {
-                     (ListenLabel, listenCommand, true, (TimeSpan?)null, Path.Combine(logs, "listen.log")),
-                     (SyncLabel, syncCommand, false, every, Path.Combine(logs, "sync.log")),
+                     (ListenLabel, listenCommand, true, (TimeSpan?)null, Path.Combine(logs, "listen.log"), false),
+                     (SyncLabel, syncCommand, false, every, Path.Combine(logs, "sync.log"), true),
                  })
         {
             var path = Path.Combine(agents, $"{label}.plist");
 
-            await File.WriteAllTextAsync(path, ServiceFiles.LaunchAgentPlist(label, command, log, keepAlive, interval));
+            await File.WriteAllTextAsync(path, ServiceFiles.LaunchAgentPlist(label, command, log, keepAlive, interval, background));
 
             Console.WriteLine($"Wrote {path}");
 
