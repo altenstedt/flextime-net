@@ -104,17 +104,20 @@ the real measurements.
 
 The machine is in use, so time is noisy and counts are not.
 
-- **Deterministic**: request counts per run, and the history. Startup
-  footprint varies by well under 1%, and instructions retired by about
-  1% for sync.
+- **Deterministic**: request counts per run, and the history. Footprint
+  varies by well under 1%, and instructions retired by under 1% for
+  sync (596–600 M across three benchmark runs on 2026-12-04).
 - **CPU and wall time** of a sync run move with load and frequency
-  scaling: expect ±15–30% between runs of the benchmark, even with 15
-  runs each; compare instructions first, CPU time second.
+  scaling: the no-op median was 76, 83 and 80 ms in three benchmark runs
+  the same hour, and single runs range ±20% around it. Compare
+  instructions first, CPU time second.
 - **listen** is the noisiest: one window of three minutes holds three
   minute ticks and perhaps one place probe (every 5 minutes), so a
   window's CPU-s per hour depends on where the ticks fall, and the idle
   window also counts whatever the rest of the machine writes to disk
   meanwhile (the watcher sees it). Run it with `LISTEN_RUNS=3` or more
-  and read the median; see RESULTS.md for the spread measured.
+  and read the median. On 2026-12-04 the three idle windows gave 0.50 to
+  1.21 CPU-s per hour (a factor of 2.4) while the churn windows agreed
+  within 4% (7.23–7.48) and interrupt wakeups within 5% (13.3–14.0).
 - Run on mains power with as little else going on as possible, and say
   in `NOTES` what was running.
