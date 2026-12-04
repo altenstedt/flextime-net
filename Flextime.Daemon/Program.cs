@@ -1,6 +1,7 @@
 using Flextime;
 using ConsoleAppFramework;
 using Flextime.Daemon;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -22,7 +23,19 @@ args = Colour.CommandFirst(args);
 Colour.NoColorOption = args.TakeWhile(arg => arg != "--")
     .Any(arg => arg.Equals(Colour.Option, StringComparison.OrdinalIgnoreCase));
 
-var builder = Host.CreateApplicationBuilder(args);
+// Configuration is read once, never reloaded.  Reloading watches the
+// content root, which is the working directory: / under launchd, so
+// listen kept / open and a file watcher thread woke for file activity
+// anywhere on the disk.  Environment variables and an appsettings.json
+// in the working directory are still read, as before.
+var configuration = new ConfigurationManager();
+configuration.AddInMemoryCollection([new("hostBuilder:reloadConfigOnChange", "false")]);
+
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    Configuration = configuration,
+});
 
 builder.Services.AddSingleton(computer);
 builder.Services.AddSingleton(deviceCode);
