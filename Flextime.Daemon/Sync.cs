@@ -102,10 +102,10 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
         taken = null;
 
-        if (skipUnchanged && UnchangedSince(start) is { } last)
+        // Silent: sync-run.txt records the run for the status command, and
+        // a line every minute was most of what the sync log held.
+        if (skipUnchanged && UnchangedSince(start).HasValue)
         {
-            AnsiConsole.WriteLine(Unchanged(last));
-
             return;
         }
 
@@ -176,10 +176,6 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
         return UnchangedSince(start);
     }
-
-    /// <summary>What a scheduled sync that ends unchanged says.</summary>
-    public static string Unchanged(DateTimeOffset last) =>
-        $"Nothing has changed here since the sync at {last.ToLocalTime():HH:mm:ss}; the server was not asked.";
 
     // The start is taken before anything is read, so a minute listen
     // writes while this pass runs makes the next fingerprint differ.  The

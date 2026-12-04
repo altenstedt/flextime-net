@@ -270,7 +270,7 @@ public class Installer(DeviceCode deviceCode)
         foreach (var (label, command, keepAlive, interval, log, background) in new[]
                  {
                      (ListenLabel, listenCommand, true, (TimeSpan?)null, Path.Combine(logs, "listen.log"), false),
-                     (SyncLabel, syncCommand, false, every, Path.Combine(logs, "sync.log"), true),
+                     (SyncLabel, syncCommand, false, every, SyncLog.PathFor(home), true),
                  })
         {
             var path = Path.Combine(agents, $"{label}.plist");

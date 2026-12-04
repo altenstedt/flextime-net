@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Spectre.Console;
 
 namespace Flextime.Daemon;
 
@@ -42,15 +41,13 @@ public static class ScheduledSync
         inputRedirected && outputRedirected;
 
     /// <summary>
-    /// Ends the run if nothing has changed: records that it ran, says so
-    /// and returns true.  False, and nothing written, otherwise; then
+    /// Ends the run if nothing has changed: records that it ran and
+    /// returns true, printing nothing.  False, and nothing written, otherwise; then
     /// <paramref name="start"/> is what the check took, for the pass to
     /// start from, or null.
     /// </summary>
     public static bool TryEnd(Sync sync, string runPath, out Sync.Start? start)
     {
-        DateTimeOffset last;
-
         start = null;
 
         try
@@ -59,12 +56,10 @@ public static class ScheduledSync
 
             start = taken;
 
-            if (unchanged is not { } since)
+            if (!unchanged.HasValue)
             {
                 return false;
             }
-
-            last = since;
         }
         catch (Exception)
         {
@@ -82,8 +77,8 @@ public static class ScheduledSync
             // As in the command: the status row is all this costs.
         }
 
-        AnsiConsole.WriteLine(Sync.Unchanged(last));
-
+        // Nothing printed: sync-run.txt is the record of the run, and a
+        // line a minute was what filled the sync log.
         return true;
     }
 

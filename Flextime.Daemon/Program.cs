@@ -23,6 +23,15 @@ args = Colour.CommandFirst(args);
 // its pass starts from what this check took.
 Sync.Start? syncStart = null;
 
+// First, so that a skipped run's record and a full pass's output both
+// follow the file moved aside.
+if (OperatingSystem.IsMacOS()
+    && args is [ScheduledSync.Command, ..]
+    && ScheduledSync.Unattended(Console.IsInputRedirected, Console.IsOutputRedirected))
+{
+    SyncLog.Rotate(SyncLog.PathFor(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+}
+
 if (ScheduledSync.Applies(args, Console.IsInputRedirected, Console.IsOutputRedirected,
         Environment.GetEnvironmentVariable("FLEXTIME_LOG_LEVEL"))
     && deviceCode.IsAuthenticated
