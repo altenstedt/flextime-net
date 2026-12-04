@@ -105,8 +105,12 @@ public static class SyncPass
         Add(text, Path.GetFileName(path));
 
         // Attributes tell a file from a directory from nothing at all.
-        Add(text, ((int)info.Attributes).ToString(CultureInfo.InvariantCulture));
-        Add(text, info.LinkTarget ?? "");
+        // They come with the one stat that also gives the size and time;
+        // only a link, which they mark, is read for its target.
+        var attributes = info.Attributes;
+
+        Add(text, ((int)attributes).ToString(CultureInfo.InvariantCulture));
+        Add(text, (attributes & FileAttributes.ReparsePoint) != 0 ? info.LinkTarget ?? "" : "");
 
         if (info.Exists)
         {

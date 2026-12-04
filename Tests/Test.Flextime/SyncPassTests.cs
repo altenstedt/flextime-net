@@ -617,4 +617,35 @@ public class SyncPassTests : IDisposable
 
         Assert.Equal(3, new[] { missing, empty, directory }.Distinct().Count());
     }
+
+    [Fact]
+    public void The_fingerprint_tells_a_link_from_its_target()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var since = DateOnly.FromDateTime(DateTime.Today).AddDays(-7);
+        var path = Path.Combine(folder, "state.txt");
+        var target = Path.Combine(folder, "target.txt");
+
+        File.WriteAllText(target, "on\n");
+        File.Copy(target, path);
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(target));
+
+        var copy = SyncPass.Fingerprint(Measurements, since, [path]);
+
+        File.Delete(path);
+        File.CreateSymbolicLink(path, target);
+
+        var link = SyncPass.Fingerprint(Measurements, since, [path]);
+
+        File.Delete(path);
+        File.CreateSymbolicLink(path, Path.Combine(folder, "other.txt"));
+
+        var dangling = SyncPass.Fingerprint(Measurements, since, [path]);
+
+        Assert.Equal(3, new[] { copy, link, dangling }.Distinct().Count());
+    }
 }

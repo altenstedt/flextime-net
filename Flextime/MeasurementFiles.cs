@@ -21,37 +21,33 @@ public static class MeasurementFiles
     /// </summary>
     public static List<string> From(string folder, DateTime? from)
     {
-        List<string> files;
+        // Filtered as the folder is listed and only what is kept sorted:
+        // the folder holds a file for every hour measured, thousands of
+        // them, and a sync window wants a few dozen.
+        var result = new List<string>();
+        string? before = null;
 
         try
         {
-            files = Directory.EnumerateFiles(folder, "*.bin").Order(StringComparer.Ordinal).ToList();
+            foreach (var file in Directory.EnumerateFiles(folder, "*.bin"))
+            {
+                if (from == null || !TryStarted(file, out var started) || started >= from.Value)
+                {
+                    result.Add(file);
+                }
+                else if (before == null || string.CompareOrdinal(file, before) > 0)
+                {
+                    // By name, the newest.
+                    before = file;
+                }
+            }
         }
         catch (DirectoryNotFoundException)
         {
             return [];
         }
 
-        if (from == null)
-        {
-            return files;
-        }
-
-        var result = new List<string>();
-        string? before = null;
-
-        foreach (var file in files)
-        {
-            if (!TryStarted(file, out var started) || started >= from.Value)
-            {
-                result.Add(file);
-            }
-            else
-            {
-                // Ordered by name, so the last one seen is the newest.
-                before = file;
-            }
-        }
+        result.Sort(StringComparer.Ordinal);
 
         if (before != null)
         {
