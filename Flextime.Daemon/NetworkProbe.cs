@@ -15,6 +15,21 @@ public sealed record InternetRoute(string Family, string LocalAddress, string In
 
 public sealed record VpnService(string Name, string Status);
 
+/// <summary>SCNetworkConnectionStatus.</summary>
+public enum ConnectionStatus
+{
+    Invalid = -1,
+    Disconnected = 0,
+    Connecting = 1,
+    Connected = 2,
+    Disconnecting = 3,
+}
+
+// One PPP, VPN or IPSec service of the current network set on macOS,
+// with the interface's display name, "VPN (com.wireguard.macos)" for
+// a VPN app's.
+public sealed record ConnectionService(string Name, string DisplayName, bool Enabled, ConnectionStatus Status);
+
 // The hardware address is kept for the place hash and never shown or
 // written: the diagnostic prints the place hash as Id, the value sync
 // sends, which needs the user id and so a login.  Domain is the DNS
@@ -199,15 +214,28 @@ public static partial class NetworkProbe
         return parts.All(part => part == "00") ? null : string.Join(':', parts);
     }
 
-    // `scutil --nc list` on macOS: one line per network service, VPNs
-    // among them.  Names longer than 32 characters are cut off, closing
-    // quote and all.
-    public static VpnService[] ParseScutil(string text) =>
-        text.Split('\n')
-            .Select(line => ScutilPattern().Match(line))
-            .Where(match => match.Success)
-            .Select(match => new VpnService(match.Groups["name"].Value.Trim(), match.Groups["status"].Value))
+    /// <summary>
+    /// The VPNs among the connection services, as <c>scutil --nc
+    /// list</c> showed them and the probe took them from its output:
+    /// those whose interface it called <c>VPN (type)</c>, with the
+    /// status in its words.  A PPP modem or IPSec service is left out.
+    /// </summary>
+    public static VpnService[] ToVpnServices(IEnumerable<ConnectionService> services) =>
+        services
+            .Where(service => VpnDisplayName().IsMatch(service.DisplayName))
+            .Select(service => new VpnService(service.Name.Trim(), StatusText(service.Status)))
             .ToArray();
+
+    // nc_status_string in scutil.
+    private static string StatusText(ConnectionStatus status) => status switch
+    {
+        ConnectionStatus.Invalid => "Invalid",
+        ConnectionStatus.Disconnected => "Disconnected",
+        ConnectionStatus.Connecting => "Connecting",
+        ConnectionStatus.Connected => "Connected",
+        ConnectionStatus.Disconnecting => "Disconnecting",
+        _ => "Unknown",
+    };
 
     // A service's IPv4 dictionary in configd, where it keeps the router
     // it resolved and that router's hardware address.  The keys are not
@@ -516,6 +544,18 @@ public static partial class NetworkProbe
             return line == null ? null : ParseMac(line);
         }
 
+        if (OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                return NeighbourCache.Find(address);
+            }
+            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+            {
+                return null;
+            }
+        }
+
         var output = OperatingSystem.IsWindows()
             ? await Run(Path.Combine(Environment.SystemDirectory, "arp.exe"), "-a", address.ToString())
             : await Run("/usr/sbin/arp", "-n", address.ToString());
@@ -527,9 +567,15 @@ public static partial class NetworkProbe
     {
         if (OperatingSystem.IsMacOS())
         {
-            var output = await Run("/usr/sbin/scutil", "--nc", "list");
-
-            return output == null ? null : ParseScutil(output);
+            try
+            {
+                return ToVpnServices(SystemConfiguration.ReadConnectionServices());
+            }
+            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+            {
+                // As when scutil failed: no list, and no VPN flag.
+                return null;
+            }
         }
 
         if (OperatingSystem.IsLinux())
@@ -638,8 +684,9 @@ public static partial class NetworkProbe
     [GeneratedRegex(@"(?<![0-9a-f])([0-9a-f]{1,2}[:-]){5}[0-9a-f]{1,2}(?![0-9a-f])", RegexOptions.IgnoreCase)]
     private static partial Regex MacPattern();
 
-    [GeneratedRegex(@"^\*?\s*\((?<status>[^)]+)\)\s+[0-9A-Fa-f-]{36}\s+VPN\s+\([^)]*\)\s+""(?<name>.*?)""?\s+\[")]
-    private static partial Regex ScutilPattern();
+    // The display name part of the pattern that read scutil's lines.
+    [GeneratedRegex(@"^VPN\s+\([^)]*\)$")]
+    private static partial Regex VpnDisplayName();
 
     [GeneratedRegex(@"(?<!\\):")]
     private static partial Regex NmcliSeparator();

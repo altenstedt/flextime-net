@@ -98,6 +98,108 @@ internal static unsafe partial class SystemConfiguration
         }
     }
 
+    /// <summary>
+    /// The connection services of the current network set, what
+    /// <c>scutil --nc list</c> prints, read the way it reads them: the
+    /// set's PPP, VPN and IPSec services, and the status of each enabled
+    /// one from SCNetworkConnection.  A disabled service has no status
+    /// (<see cref="ConnectionStatus.Invalid"/>).  Empty when the
+    /// preferences cannot be opened, as scutil lists nothing then.
+    /// </summary>
+    /// <remarks>
+    /// scutil's nc_list and SCNetworkConnectionCopyAvailableServices in
+    /// apple-oss-distributions/configd; that function is private, so its
+    /// few public calls are made here.  Listen asked scutil every five
+    /// minutes and on every network change, a process each time.
+    /// </remarks>
+    public static ConnectionService[] ReadConnectionServices()
+    {
+        var name = CreateString("flextimed");
+        var preferences = IntPtr.Zero;
+        var set = IntPtr.Zero;
+        var services = IntPtr.Zero;
+
+        try
+        {
+            preferences = SCPreferencesCreate(IntPtr.Zero, name, IntPtr.Zero);
+
+            if (preferences == IntPtr.Zero)
+            {
+                return [];
+            }
+
+            set = SCNetworkSetCopyCurrent(preferences);
+
+            if (set == IntPtr.Zero)
+            {
+                return [];
+            }
+
+            services = SCNetworkSetCopyServices(set);
+
+            if (services == IntPtr.Zero)
+            {
+                return [];
+            }
+
+            var result = new List<ConnectionService>();
+            var count = CFArrayGetCount(services);
+
+            for (nint i = 0; i < count; i++)
+            {
+                // Owned by the array, and what the getters return by the
+                // service; none of them is released here.
+                var service = CFArrayGetValueAtIndex(services, i);
+                var serviceInterface = SCNetworkServiceGetInterface(service);
+
+                if (serviceInterface == IntPtr.Zero
+                    || OptionalString(SCNetworkInterfaceGetInterfaceType(serviceInterface)) is not ("PPP" or "VPN" or "IPSec"))
+                {
+                    continue;
+                }
+
+                var enabled = SCNetworkServiceGetEnabled(service);
+
+                result.Add(new ConnectionService(
+                    OptionalString(SCNetworkServiceGetName(service)) ?? string.Empty,
+                    OptionalString(SCNetworkInterfaceGetLocalizedDisplayName(serviceInterface)) ?? string.Empty,
+                    enabled,
+                    enabled ? ReadStatus(service) : ConnectionStatus.Invalid));
+            }
+
+            return [.. result];
+        }
+        finally
+        {
+            Release(services);
+            Release(set);
+            Release(preferences);
+            Release(name);
+        }
+    }
+
+    private static ConnectionStatus ReadStatus(IntPtr service)
+    {
+        var connection = SCNetworkConnectionCreateWithService(IntPtr.Zero, service, IntPtr.Zero, IntPtr.Zero);
+
+        if (connection == IntPtr.Zero)
+        {
+            return ConnectionStatus.Invalid;
+        }
+
+        try
+        {
+            return (ConnectionStatus)SCNetworkConnectionGetStatus(connection);
+        }
+        finally
+        {
+            CFRelease(connection);
+        }
+    }
+
+    private static string? OptionalString(IntPtr text) =>
+        text != IntPtr.Zero && CFGetTypeID(text) == CFStringGetTypeID() ? ToString(text) : null;
+
     private static void ReadPattern(IntPtr store, string text, Dictionary<string, IReadOnlyDictionary<string, string>> values)
     {
         var pattern = CreateString(text);
@@ -239,6 +341,37 @@ internal static unsafe partial class SystemConfiguration
 
     [LibraryImport(SystemConfigurationFramework)]
     private static partial IntPtr SCDynamicStoreCopyComputerName(IntPtr store, IntPtr nameEncoding);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCPreferencesCreate(IntPtr allocator, IntPtr name, IntPtr prefsId);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkSetCopyCurrent(IntPtr preferences);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkSetCopyServices(IntPtr set);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkServiceGetInterface(IntPtr service);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkServiceGetName(IntPtr service);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool SCNetworkServiceGetEnabled(IntPtr service);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkInterfaceGetInterfaceType(IntPtr networkInterface);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkInterfaceGetLocalizedDisplayName(IntPtr networkInterface);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial IntPtr SCNetworkConnectionCreateWithService(IntPtr allocator, IntPtr service, IntPtr callout, IntPtr context);
+
+    [LibraryImport(SystemConfigurationFramework)]
+    private static partial int SCNetworkConnectionGetStatus(IntPtr connection);
 
     [LibraryImport(CoreFoundation, StringMarshalling = StringMarshalling.Utf8)]
     private static partial IntPtr CFStringCreateWithCString(IntPtr allocator, string text, uint encoding);

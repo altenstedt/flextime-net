@@ -18,20 +18,36 @@ public class NetworkProbeTests
     }
 
     [Fact]
-    public void ParseScutil()
+    public void ToVpnServices_keeps_what_scutil_listed_as_a_vpn()
     {
-        const string text = """
-            Available network connection services in the current set (*=enabled):
-            * (Disconnected)   26D6C04A-0D77-4763-B4D8-DCE8458B61C2 PPP --> Monitor Controls "Monitor Controls"            [PPP:Modem]
-            * (Connected)      B7402CD6-01F8-48EB-8E47-9E4CDF0098A2 VPN (com.wireguard.macos) "Office"                      [VPN:com.wireguard.macos]
-            * (Disconnected)   0A51B1D8-EB9D-43B4-BF5A-FB507F22301B VPN (com.example.vpn) "A name long enough to be cut o [VPN:com.example.vpn]
-            """;
-
-        var services = NetworkProbe.ParseScutil(text);
+        // As read here on 2026-12-04, scutil --nc list showing the same:
+        // a PPP modem, an IPSec service and VPN apps.
+        ConnectionService[] services =
+        [
+            new("Monitor Controls", "PPP --> Monitor Controls", true, ConnectionStatus.Disconnected),
+            new("Office", "VPN (com.wireguard.macos)", true, ConnectionStatus.Connected),
+            new("A name long enough that scutil cut it off", "VPN (com.example.vpn)", true, ConnectionStatus.Disconnected),
+            new("Old office", "IPSec", true, ConnectionStatus.Connected),
+            new("Switched off", "VPN (io.tailscale.ipn.macos)", false, ConnectionStatus.Invalid),
+            new("Odd", "VPN (com.example.vpn) 2", true, ConnectionStatus.Connected),
+        ];
 
         Assert.Equal(
-            [new VpnService("Office", "Connected"), new VpnService("A name long enough to be cut o", "Disconnected")],
-            services);
+            [
+                new VpnService("Office", "Connected"),
+                new VpnService("A name long enough that scutil cut it off", "Disconnected"),
+                new VpnService("Switched off", "Invalid"),
+            ],
+            NetworkProbe.ToVpnServices(services));
+    }
+
+    [Theory]
+    [InlineData(ConnectionStatus.Connecting, "Connecting")]
+    [InlineData(ConnectionStatus.Disconnecting, "Disconnecting")]
+    [InlineData((ConnectionStatus)7, "Unknown")]
+    public void ToVpnServices_names_the_status_as_scutil_did(ConnectionStatus status, string expected)
+    {
+        Assert.Equal(expected, NetworkProbe.ToVpnServices([new("Office", "VPN (com.wireguard.macos)", true, status)]).Single().Status);
     }
 
     // The string values configd holds for a Wi-Fi service, as
