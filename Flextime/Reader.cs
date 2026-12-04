@@ -6,7 +6,7 @@ namespace Flextime;
 
 public static class Reader
 {
-    private static List<MeasurementWithZone> ReadFiles(string folder, DateTime? from = null)
+    private static List<MeasurementWithZone> ReadFiles(string folder, DateTime? from = null, Action? skipped = null)
     {
         var list = new List<MeasurementWithZone>();
 
@@ -31,6 +31,8 @@ public static class Reader
                 // another program holds locked, until a later pass.
                 Console.Error.WriteLine($"Skipping unreadable measurement file {TerminalText.Clean(Path.GetFileName(file))}: {TerminalText.Clean(exception.Message)}");
 
+                skipped?.Invoke();
+
                 continue;
             }
 
@@ -40,6 +42,8 @@ public static class Reader
             // CLI until someone removed it by hand.
             if (!MeasurementFiles.HasKnownZone(file, measurements))
             {
+                skipped?.Invoke();
+
                 continue;
             }
 
@@ -104,11 +108,12 @@ public static class Reader
     /// (<see cref="MeasurementFiles.WindowStart"/>).  Every day from
     /// <paramref name="since"/> on is complete; days before it may be
     /// partial or missing, so the caller must not compare them.  Null
-    /// reads every file.
+    /// reads every file.  <paramref name="skipped"/> is called for each
+    /// file left out, unreadable or in an unknown zone.
     /// </summary>
-    public static SortedDictionary<DateOnly, (List<MeasurementWithZone> list, long hash)> ReadWindow(string folder, DateOnly? since)
+    public static SortedDictionary<DateOnly, (List<MeasurementWithZone> list, long hash)> ReadWindow(string folder, DateOnly? since, Action? skipped = null)
     {
-        var list = ReadFiles(folder, MeasurementFiles.WindowStart(since));
+        var list = ReadFiles(folder, MeasurementFiles.WindowStart(since), skipped);
 
         return GroupAndHash(list, TimeSpan.MinValue, DateTimeOffset.UtcNow);
     }

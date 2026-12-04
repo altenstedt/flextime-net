@@ -120,7 +120,10 @@ public class DaemonCommands(
             // differs.
             if (once)
             {
-                await sync.SyncAndPrint();
+                // Run by the service manager, with no terminal on either
+                // side, a sync may end early when nothing has changed.
+                // Typed into a terminal, it always asks the server.
+                await sync.SyncAndPrint(skipUnchanged: Console.IsInputRedirected && Console.IsOutputRedirected);
             }
             else if (everyValue.HasValue)
             {

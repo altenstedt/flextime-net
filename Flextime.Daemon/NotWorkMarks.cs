@@ -268,6 +268,12 @@ public sealed class PendingMarks(string path, string lockPath)
 
     public static PendingMarks Default { get; } = new(StateFiles.PauseMarkPath, StateFiles.PauseMarkLockPath);
 
+    /// <summary>
+    /// Whether anything is at the path at all, without the lock: a file,
+    /// a link, a directory.  When false, no mark waits.
+    /// </summary>
+    public bool AnyWaiting => Path.Exists(path) || new FileInfo(path).LinkTarget != null;
+
     /// <summary>False when the mark could not be saved.</summary>
     public async Task<bool> Add(PendingMark mark, DateTimeOffset now, CancellationToken cancellationToken = default)
     {

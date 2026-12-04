@@ -62,17 +62,54 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
     private readonly string? hostnameReportPath;
 
+    public string SyncPassPath
+    {
+        get => syncPassPath ?? Path.Combine(Folder, "..", StateFiles.SyncPassName);
+        init => syncPassPath = value;
+    }
+
+    private readonly string? syncPassPath;
+
+    // The sign-in, as TokenStorage keeps it: logging in as someone else
+    // must not look like nothing changed.
+    public string TokenPath
+    {
+        get => tokenPath ?? Path.Combine(Folder, "..", "user");
+        init => tokenPath = value;
+    }
+
+    private readonly string? tokenPath;
+
     // Not-work marks the pause command could not write wait at most this
     // long per pass, so they never hold up the next measurement upload.
     public TimeSpan MarksTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan MarksMargin { get; init; } = TimeSpan.FromSeconds(5);
 
-    public async Task SyncAndPrint()
+    /// <param name="skipUnchanged">
+    /// End without a request when nothing has changed since the last
+    /// complete pass, a short while ago; see <see cref="SyncPass"/>.
+    /// For the scheduled sync only: one run by hand always asks.
+    /// </param>
+    public async Task SyncAndPrint(bool skipUnchanged = false)
     {
         var since = DueWindow();
         var inSync = 0;
 
-        await ActOnRemoteStatus(upload: true, day =>
+        // Taken before anything is read, so a minute listen writes while
+        // this pass runs makes the next fingerprint differ.
+        var started = DateTimeOffset.UtcNow;
+        var fingerprint = Fingerprint();
+
+        if (skipUnchanged && since.HasValue && fingerprint != null && MaySkip(fingerprint, started))
+        {
+            var last = SyncPass.Last(SyncPassPath)!.Value.Started.ToLocalTime();
+
+            AnsiConsole.WriteLine($"Nothing has changed here since the sync at {last:HH:mm:ss}; the server was not asked.");
+
+            return;
+        }
+
+        var complete = await ActOnRemoteStatus(upload: true, day =>
         {
             var (_, line, status, _) = day;
 
@@ -95,7 +132,47 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
                 ? "1 day in sync."
                 : $"{inSync} days in sync.");
 
-        await RetryMarks((line, _) => AnsiConsole.WriteLine(TerminalText.Clean(line)));
+        await RetryMarks((line, warning) =>
+        {
+            complete &= !warning;
+            AnsiConsole.WriteLine(TerminalText.Clean(line));
+        });
+
+        if (complete && fingerprint != null)
+        {
+            SyncPass.Record(SyncPassPath, started, fingerprint);
+        }
+    }
+
+    // The window a pass looks at when the full compare is not due, which
+    // is the one a skip is decided for; a full pass covers it too.
+    private string? Fingerprint() =>
+        SyncPass.Fingerprint(
+            Folder,
+            DateOnly.FromDateTime(DateTime.Today).AddDays(-WindowDays),
+            [LocationPath, LocationClearPath, TokenPath],
+            VersionHelper.GetVersion(),
+            Constants.ApiUri.ToString(),
+            computer.Id);
+
+    // Whatever else a pass would send that the fingerprint does not
+    // cover is asked about here: a waiting mark or a hostname not yet
+    // reported today means a full pass.
+    private bool MaySkip(string fingerprint, DateTimeOffset now)
+    {
+        if (PendingMarks.AnyWaiting)
+        {
+            return false;
+        }
+
+        var hostname = computer.Hostname;
+
+        if (!string.IsNullOrEmpty(hostname) && !HostnameReported(hostname, DateOnly.FromDateTime(now.UtcDateTime)))
+        {
+            return false;
+        }
+
+        return SyncPass.Unchanged(SyncPassPath, fingerprint, now);
     }
 
     /// <summary>
@@ -337,10 +414,20 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
         }
     }
 
-    private async Task ActOnRemoteStatus(bool upload, Action<DayResult> output,
+    // True when the pass was complete: every local file read, nothing
+    // warned about.  A refused day is complete; the server would say the
+    // same again.
+    private async Task<bool> ActOnRemoteStatus(bool upload, Action<DayResult> output,
         DateOnly? since = null, Action<string, bool>? note = null, CancellationToken cancellationToken = default)
     {
-        note ??= (_, _) => { };
+        var complete = true;
+        var outer = note ?? ((_, _) => { });
+
+        note = (line, warning) =>
+        {
+            complete &= !warning;
+            outer(line, warning);
+        };
 
         var places = upload && PlacesActive();
 
@@ -366,7 +453,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
         // A windowed pass compares only days from since on, so only the
         // files that can hold those are opened; a full pass reads all.
-        var localByDates = Reader.ReadWindow(Folder, since);
+        var localByDates = Reader.ReadWindow(Folder, since, () => complete = false);
 
         // (Date, Zone) is unique in the response — the server stores one
         // row per day and zone — so a dictionary probes each group in
@@ -546,6 +633,8 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
             // again on every pass until something changes.
             StateFiles.Write(ReconcilePath, DateTimeOffset.UtcNow.ToString("O"));
         }
+
+        return complete;
     }
 
     // Null when the server took the upload, otherwise what it said, and

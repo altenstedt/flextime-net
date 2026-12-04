@@ -71,6 +71,13 @@ public static class StateFiles
     /// </summary>
     public const string HostnameReportName = "hostname-report.txt";
 
+    /// <summary>
+    /// When the last complete sync pass started and a fingerprint of
+    /// what it read, so a scheduled sync with nothing new can end before
+    /// any request.  A cache: see <see cref="SyncPass"/>.
+    /// </summary>
+    public const string SyncPassName = "sync-pass.txt";
+
     /// <summary>Held while the pending marks file is read and rewritten.</summary>
     public static readonly string PauseMarkLockPath = Path.Combine(Folder, "pause-mark.lock");
 
