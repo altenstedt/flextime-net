@@ -112,8 +112,11 @@ public class SyncPassTests : IDisposable
     }
 
     // One scheduled sync: a process of its own every time.
-    private Sync CreateSync(FakeApi api, string computerId = ComputerId) =>
-        new(new Factory(api), new Computer(computerId, "Test"))
+    private Sync CreateSync(FakeApi api, string computerId = ComputerId, Sync.Start? taken = null) =>
+        CreateSync(new Factory(api), computerId, taken);
+
+    private Sync CreateSync(IHttpClientFactory factory, string computerId = ComputerId, Sync.Start? taken = null) =>
+        new(factory, new Computer(computerId, "Test"))
         {
             Folder = Measurements,
             ReconcilePath = ReconcilePath,
@@ -121,7 +124,15 @@ public class SyncPassTests : IDisposable
             LocationClearPath = Path.Combine(folder, "location-clear.txt"),
             PendingMarks = new PendingMarks(Path.Combine(folder, "pause-mark.txt"), Path.Combine(folder, "pause-mark.lock")),
             ListenRunning = () => false,
+            Taken = taken,
         };
+
+    private string RunPath => Path.Combine(folder, "sync-run.txt");
+
+    // The check a scheduled run makes before the host is built, with no
+    // way to make a client.
+    private bool TryEnd(out Sync.Start? start) =>
+        ScheduledSync.TryEnd(CreateSync(ScheduledSync.NoClients.Instance), RunPath, out start);
 
     // Requests one scheduled run makes.
     private async Task<int> Run(FakeApi? api = null, bool skipUnchanged = true)
@@ -616,6 +627,146 @@ public class SyncPassTests : IDisposable
         var directory = SyncPass.Fingerprint(Measurements, since, [path]);
 
         Assert.Equal(3, new[] { missing, empty, directory }.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_scheduled_run_with_nothing_new_ends_before_the_host()
+    {
+        await Settled();
+
+        var record = File.ReadAllText(RecordPath);
+
+        Assert.True(TryEnd(out _));
+
+        // Recorded as run, for the status command, and the record left
+        // as it was.
+        Assert.True(long.TryParse(File.ReadAllLines(RunPath).Single(), CultureInfo.InvariantCulture, out var seconds));
+        Assert.InRange(seconds, now - 5, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        Assert.Equal(record, File.ReadAllText(RecordPath));
+    }
+
+    [Fact]
+    public void A_scheduled_run_with_no_record_goes_on()
+    {
+        Assert.False(TryEnd(out var start));
+        Assert.False(File.Exists(RunPath));
+
+        // The pass starts from what the check took.
+        Assert.NotNull(start);
+        Assert.NotNull(start.Fingerprint);
+    }
+
+    [Theory]
+    [InlineData("minute")]
+    [InlineData("file")]
+    [InlineData("removed")]
+    [InlineData("mark")]
+    [InlineData("hostname")]
+    [InlineData("reconcile")]
+    [InlineData("location")]
+    [InlineData("sign-in")]
+    [InlineData("old")]
+    [InlineData("broken")]
+    public async Task The_early_check_goes_on_whenever_the_pass_would_ask(string change)
+    {
+        await Settled();
+
+        switch (change)
+        {
+            case "minute":
+                Write(file, "Europe/Stockholm", now - 600, now - 540, now - 480);
+                break;
+            case "file":
+                Write(Path.Combine(Measurements, Name(DateTime.UtcNow)), "Europe/Stockholm", now);
+                break;
+            case "removed":
+                File.Delete(file);
+                break;
+            case "mark":
+                File.WriteAllText(Path.Combine(folder, "pause-mark.txt"), "anything");
+                break;
+            case "hostname":
+                File.Delete(Path.Combine(folder, StateFiles.HostnameReportName));
+                break;
+            case "reconcile":
+                File.WriteAllText(ReconcilePath, DateTimeOffset.UtcNow.AddDays(-2).ToString("O"));
+                break;
+            case "location":
+                File.WriteAllText(Path.Combine(folder, "location.txt"), "on\n");
+                break;
+            case "sign-in":
+                File.WriteAllText(Path.Combine(folder, "user"), "{}");
+                break;
+            case "old":
+                SyncPass.Record(RecordPath, DateTimeOffset.UtcNow - SyncPass.MaxAge, Record().Fingerprint);
+                break;
+            case "broken":
+                File.WriteAllText(RecordPath, "garbage");
+                break;
+        }
+
+        Assert.False(TryEnd(out _));
+        Assert.False(File.Exists(RunPath));
+        Assert.NotEqual(0, await Run());
+    }
+
+    [Fact]
+    public async Task A_pass_from_the_checks_start_is_recorded()
+    {
+        await Settled();
+
+        Write(file, "Europe/Stockholm", now - 600, now - 540, now - 480);
+
+        Assert.False(TryEnd(out var start));
+
+        var api = new FakeApi();
+
+        await CreateSync(api, taken: start).SyncAndPrint(skipUnchanged: true);
+
+        Assert.NotEqual(0, api.Count);
+        Assert.Equal(start!.Fingerprint, Record().Fingerprint);
+        Assert.True(TryEnd(out _));
+    }
+
+    [Fact]
+    public async Task A_minute_or_file_written_after_the_check_is_sent_by_the_next_run()
+    {
+        await Settled();
+
+        Write(file, "Europe/Stockholm", now - 600, now - 540, now - 480);
+
+        Assert.False(TryEnd(out var start));
+
+        // Listen writes while the host is built: the pass reads what it
+        // reads, but its record is of the files as the check found them.
+        Write(file, "Europe/Stockholm", now - 600, now - 540, now - 480, now - 420);
+        Write(Path.Combine(Measurements, Name(DateTime.UtcNow.AddMinutes(1))), "Europe/Stockholm", now + 60);
+
+        await CreateSync(new FakeApi(), taken: start).SyncAndPrint(skipUnchanged: true);
+
+        Assert.False(TryEnd(out _));
+        Assert.NotEqual(0, await Run());
+    }
+
+    [Fact]
+    public async Task A_taken_start_is_used_once()
+    {
+        await Settled();
+
+        Write(file, "Europe/Stockholm", now - 600, now - 540, now - 480);
+
+        Assert.False(TryEnd(out var start));
+
+        var sync = CreateSync(new FakeApi(), taken: start);
+
+        await sync.SyncAndPrint(skipUnchanged: true);
+
+        Write(file, "Europe/Stockholm", now - 600, now - 540, now - 480, now - 420);
+
+        await sync.SyncAndPrint(skipUnchanged: true);
+
+        // The second pass took its own start, after the write.
+        Assert.True(TryEnd(out _));
     }
 
     [Fact]

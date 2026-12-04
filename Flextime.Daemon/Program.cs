@@ -18,6 +18,19 @@ await computer.Initialize();
 
 args = Colour.CommandFirst(args);
 
+// The scheduled sync, every minute, mostly finds nothing new; then it
+// ends here, before the host is built.  See ScheduledSync.  Otherwise
+// its pass starts from what this check took.
+Sync.Start? syncStart = null;
+
+if (ScheduledSync.Applies(args, Console.IsInputRedirected, Console.IsOutputRedirected,
+        Environment.GetEnvironmentVariable("FLEXTIME_LOG_LEVEL"))
+    && deviceCode.IsAuthenticated
+    && ScheduledSync.TryEnd(new Sync(ScheduledSync.NoClients.Instance, computer), StateFiles.SyncRunPath, out syncStart))
+{
+    return;
+}
+
 // Read here as well as by the global option below: the console logger
 // takes its colour when the host is built, before the options are.
 Colour.NoColorOption = args.TakeWhile(arg => arg != "--")
@@ -47,7 +60,10 @@ builder.Services.AddApiHttpClient(accessToken, expires, refreshToken);
 // HttpClient as it is made.  Lazy, so that listen, which runs for days
 // and never calls the API, holds no clients, handlers or resilience
 // pipelines.
-builder.Services.AddLazySingleton<Sync>();
+// Sync starts from what the check above took, if it took anything.
+builder.Services.AddSingleton(provider =>
+    new Sync(provider.GetRequiredService<IHttpClientFactory>(), computer) { Taken = syncStart });
+builder.Services.AddSingleton(provider => new Lazy<Sync>(provider.GetRequiredService<Sync>));
 builder.Services.AddLazySingleton<PrintInfo>();
 builder.Services.AddLazySingleton<PrintData>();
 builder.Services.AddLazySingleton<Export>();

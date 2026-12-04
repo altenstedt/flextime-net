@@ -41,7 +41,11 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
     private readonly MeasurementsFormatter formatter = new(TimeSpan.FromMinutes(10), 0);
 
-    private readonly HttpClient httpClient = httpClientFactory.CreateClient("ApiHttpClient");
+    // Made on first use: a scheduled run that ends unchanged, before the
+    // host is built, has no factory to make one with.
+    private HttpClient? client;
+
+    private HttpClient httpClient => client ??= httpClientFactory.CreateClient("ApiHttpClient");
 
     // Where the data and state live; tests point them elsewhere.
     public string Folder { get; init; } = Constants.MeasurementsFolder;
@@ -92,9 +96,11 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
     /// </param>
     public async Task SyncAndPrint(bool skipUnchanged = false)
     {
-        var start = Begin();
+        var start = taken ?? Begin();
         var (since, started, fingerprint, files) = start;
         var inSync = 0;
+
+        taken = null;
 
         if (skipUnchanged && UnchangedSince(start) is { } last)
         {
@@ -144,7 +150,32 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
     /// of what it would send (null when none could be taken), and for a
     /// windowed pass the files of the window, listed once for both.
     /// </summary>
-    private sealed record Start(DateOnly? Since, DateTimeOffset Started, string? Fingerprint, IReadOnlyList<string>? Files);
+    public sealed record Start(DateOnly? Since, DateTimeOffset Started, string? Fingerprint, IReadOnlyList<string>? Files);
+
+    /// <summary>
+    /// A start already taken, by the scheduled sync's check before the
+    /// host was built; the next pass starts from it rather than listing
+    /// the folder again.  Used once.
+    /// </summary>
+    public Start? Taken
+    {
+        init => taken = value;
+    }
+
+    private Start? taken;
+
+    /// <summary>
+    /// When the last complete pass started, if nothing a pass would send
+    /// has changed since and nothing else is due; null means a full pass.
+    /// The scheduled sync asks this before the host is built, see
+    /// <see cref="ScheduledSync"/>, and makes no client to do it.
+    /// </summary>
+    public DateTimeOffset? UnchangedSince(out Start start)
+    {
+        start = Begin();
+
+        return UnchangedSince(start);
+    }
 
     /// <summary>What a scheduled sync that ends unchanged says.</summary>
     public static string Unchanged(DateTimeOffset last) =>

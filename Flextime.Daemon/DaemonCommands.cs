@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.InteropServices;
 using ConsoleAppFramework;
 using Flextime.Monitor;
@@ -98,8 +97,7 @@ public class DaemonCommands(
             // the business of the rows after it.
             try
             {
-                StateFiles.Write(StateFiles.SyncRunPath,
-                    DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+                ScheduledSync.RecordRun(StateFiles.SyncRunPath);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -123,7 +121,8 @@ public class DaemonCommands(
                 // Run by the service manager, with no terminal on either
                 // side, a sync may end early when nothing has changed.
                 // Typed into a terminal, it always asks the server.
-                await sync.SyncAndPrint(skipUnchanged: Console.IsInputRedirected && Console.IsOutputRedirected);
+                await sync.SyncAndPrint(
+                    skipUnchanged: ScheduledSync.Unattended(Console.IsInputRedirected, Console.IsOutputRedirected));
             }
             else if (everyValue.HasValue)
             {
