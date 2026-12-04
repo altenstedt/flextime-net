@@ -63,6 +63,14 @@ public static class StateFiles
     /// </summary>
     public static readonly string PauseMarkPath = Path.Combine(Folder, "pause-mark.txt");
 
+    /// <summary>
+    /// The hostname sync last reported and the UTC day, so a scheduled
+    /// sync reports it once a day, not every run.  A cache: see
+    /// <see cref="HostnameReport"/>.  Named here; the path is taken from
+    /// the sync's folder.
+    /// </summary>
+    public const string HostnameReportName = "hostname-report.txt";
+
     /// <summary>Held while the pending marks file is read and rewritten.</summary>
     public static readonly string PauseMarkLockPath = Path.Combine(Folder, "pause-mark.lock");
 

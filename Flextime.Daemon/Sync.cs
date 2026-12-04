@@ -51,6 +51,17 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
     public Func<bool> ListenRunning { get; init; } = () => SingleInstance.IsHeld(SingleInstance.ListenLockPath);
     public PendingMarks PendingMarks { get; init; } = PendingMarks.Default;
 
+    // Next to the measurements, as the state files are; taken from
+    // Folder, so a test that points it elsewhere never writes the real
+    // one.
+    public string HostnameReportPath
+    {
+        get => hostnameReportPath ?? Path.Combine(Folder, "..", StateFiles.HostnameReportName);
+        init => hostnameReportPath = value;
+    }
+
+    private readonly string? hostnameReportPath;
+
     // Not-work marks the pause command could not write wait at most this
     // long per pass, so they never hold up the next measurement upload.
     public TimeSpan MarksTimeout { get; init; } = TimeSpan.FromSeconds(10);
@@ -252,8 +263,20 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
     // The hostname this process last had taken, and the day; the server
     // moves the day it was last seen at most once a day, so asking more
-    // often than that only costs requests.
+    // often than that only costs requests.  Kept on disk as well, for
+    // the scheduled sync, which is a new process every time; here too, so
+    // a recurring sync that cannot write the file still asks once a day.
     private (string Hostname, DateOnly Day)? reported;
+
+    private bool HostnameReported(string hostname, DateOnly today) =>
+        reported == (hostname, today) || HostnameReport.Reported(HostnameReportPath, hostname, today);
+
+    private void RecordHostname(string hostname, DateOnly today)
+    {
+        reported = (hostname, today);
+
+        HostnameReport.Write(HostnameReportPath, hostname, today);
+    }
 
     // The hostname, read live, goes to the server, which decides whether
     // it is worth a write; a renamed machine is known by its new hostname
@@ -267,7 +290,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
         var hostname = computer.Hostname;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        if (string.IsNullOrEmpty(hostname) || reported == (hostname, today))
+        if (string.IsNullOrEmpty(hostname) || HostnameReported(hostname, today))
         {
             return;
         }
@@ -281,7 +304,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
             if (response.IsSuccessStatusCode)
             {
-                reported = (hostname, today);
+                RecordHostname(hostname, today);
 
                 return;
             }
@@ -306,7 +329,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
                 }
             }
 
-            reported = (hostname, today);
+            RecordHostname(hostname, today);
         }
         catch (Exception exception) when (exception is HttpRequestException or TimeoutRejectedException)
         {

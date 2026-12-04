@@ -37,7 +37,10 @@ public class ComputerNamesTests : IDisposable
             var body = request.Content == null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             var uri = request.RequestUri!.PathAndQuery;
 
-            Requests.Add((request.Method, uri, body));
+            lock (Requests)
+            {
+                Requests.Add((request.Method, uri, body));
+            }
 
             if (request.Method == HttpMethod.Get)
             {
@@ -131,6 +134,201 @@ public class ComputerNamesTests : IDisposable
         await sync.SyncAndLog(NullLogger.Instance);
 
         Assert.Equal(2, Writes(api).Length);
+    }
+
+    private string HostnameReportPath => Path.Combine(folder, "hostname-report.txt");
+
+    private static string UtcToday => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+
+    [Fact]
+    public void The_report_file_lies_next_to_the_measurements()
+    {
+        Assert.Equal(Path.GetFullPath(HostnameReportPath), Path.GetFullPath(CreateSync(new FakeApi()).HostnameReportPath));
+    }
+
+    [Fact]
+    public async Task A_scheduled_sync_reports_the_same_hostname_once_a_day()
+    {
+        var api = new FakeApi();
+
+        // Each scheduled sync is a process of its own.
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Single(Writes(api));
+    }
+
+    [Fact]
+    public async Task A_report_the_server_did_not_take_is_not_recorded()
+    {
+        var api = new FakeApi { Hostname = HttpStatusCode.ServiceUnavailable };
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.False(File.Exists(HostnameReportPath));
+
+        api.Hostname = HttpStatusCode.NoContent;
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Equal(2, Writes(api).Length);
+    }
+
+    [Fact]
+    public async Task A_renamed_computer_reports_again_the_same_day()
+    {
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        var renamed = new Sync(new Factory(api), new Computer(ComputerId, "Work Mac"))
+        {
+            Folder = Path.Combine(folder, "measurements"),
+            ReconcilePath = Path.Combine(folder, "reconcile.txt"),
+            LocationPath = Path.Combine(folder, "location.txt"),
+            LocationClearPath = Path.Combine(folder, "location-clear.txt"),
+            PendingMarks = new PendingMarks(Path.Combine(folder, "pause-mark.txt"), Path.Combine(folder, "pause-mark.lock")),
+            ListenRunning = () => false,
+        };
+
+        await renamed.SyncAndLog(NullLogger.Instance);
+
+        Assert.Equal(2, Writes(api).Length);
+        Assert.Contains("Work Mac", File.ReadAllText(HostnameReportPath));
+    }
+
+    public static TheoryData<string> BrokenReports => new()
+    {
+        "",
+        "\n",
+        "garbage",
+        "flextime hostname 1\n",
+        // Cut short: no final line break.
+        "flextime hostname 1\n{today}\nMartin's MacBook Pro",
+        "flextime hostname 2\n{today}\nMartin's MacBook Pro\n",
+        "flextime hostname 1\n{today}\nAnother Mac\n",
+        "flextime hostname 1\n{yesterday}\nMartin's MacBook Pro\n",
+        // From a clock that was ahead.
+        "flextime hostname 1\n{tomorrow}\nMartin's MacBook Pro\n",
+        "flextime hostname 1\nnot a day\nMartin's MacBook Pro\n",
+        "flextime hostname 1\n{today}\nMartin's MacBook Pro\nmore\n",
+        "flextime hostname 1\r\n{today}\r\nMartin's MacBook Pro\r\n",
+    };
+
+    [Theory]
+    [MemberData(nameof(BrokenReports))]
+    public async Task A_report_file_that_is_wrong_in_any_way_means_one_more_report(string content)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        File.WriteAllText(HostnameReportPath, content
+            .Replace("{today}", UtcToday)
+            .Replace("{yesterday}", today.AddDays(-1).ToString("yyyy-MM-dd"))
+            .Replace("{tomorrow}", today.AddDays(1).ToString("yyyy-MM-dd")));
+
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Single(Writes(api));
+
+        // And the file is whole again.
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Single(Writes(api));
+    }
+
+    [Fact]
+    public async Task A_good_report_file_holds_the_report_back()
+    {
+        File.WriteAllText(HostnameReportPath, $"flextime hostname 1\n{UtcToday}\nMartin's MacBook Pro\n");
+
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Empty(Writes(api));
+    }
+
+    [Fact]
+    public async Task A_report_file_that_is_not_bytes_of_text_is_sent_again()
+    {
+        File.WriteAllBytes(HostnameReportPath, [0xff, 0xfe, 0x00, 0x0a]);
+
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Single(Writes(api));
+    }
+
+    [Fact]
+    public async Task An_oversized_report_file_is_not_read()
+    {
+        File.WriteAllText(HostnameReportPath,
+            $"flextime hostname 1\n{UtcToday}\nMartin's MacBook Pro\n" + new string('x', CacheFile.MaxBytes));
+
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Single(Writes(api));
+    }
+
+    [Fact]
+    public async Task A_report_file_that_cannot_be_written_only_costs_requests()
+    {
+        // A directory where the file should be: never read, never replaced.
+        Directory.CreateDirectory(HostnameReportPath);
+
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Equal(2, Writes(api).Length);
+        Assert.True(Directory.Exists(HostnameReportPath));
+    }
+
+    [Fact]
+    public async Task A_linked_report_file_is_not_followed()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var target = Path.Combine(folder, "elsewhere.txt");
+
+        File.WriteAllText(target, $"flextime hostname 1\n{UtcToday}\nMartin's MacBook Pro\n");
+        File.CreateSymbolicLink(HostnameReportPath, target);
+
+        var api = new FakeApi();
+
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.Single(Writes(api));
+
+        // Replaced by a file of its own; the target is left alone.
+        Assert.Null(new FileInfo(HostnameReportPath).LinkTarget);
+        Assert.Equal($"flextime hostname 1\n{UtcToday}\nMartin's MacBook Pro\n", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public async Task Syncs_at_the_same_time_report_at_most_once_each()
+    {
+        var api = new FakeApi();
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => CreateSync(api).SyncAndLog(NullLogger.Instance))));
+
+        Assert.InRange(Writes(api).Length, 1, 4);
+
+        // Whoever wrote last, the file is whole.
+        await CreateSync(api).SyncAndLog(NullLogger.Instance);
+
+        Assert.InRange(Writes(api).Length, 1, 4);
+        Assert.True(HostnameReport.Reported(HostnameReportPath, "Martin's MacBook Pro", DateOnly.FromDateTime(DateTime.UtcNow)));
     }
 
     [Fact]
