@@ -104,12 +104,13 @@ public static class PlaceFiles
     /// Read only the files <see cref="Files"/> gives for this time; null
     /// reads every file.  Points before it may still be listed.
     /// </param>
-    public static List<PlaceWithZone> Read(string folder, DateTime? from = null)
+    /// <param name="files">Those files, when the caller has listed them already.</param>
+    public static List<PlaceWithZone> Read(string folder, DateTime? from = null, IReadOnlyList<string>? files = null)
     {
         var list = new List<PlaceWithZone>();
         var seen = new Dictionary<(uint, ulong, uint), int>();
 
-        foreach (var file in Files(folder, from))
+        foreach (var file in files ?? Files(folder, from))
         {
             var measurements = TryParse(file);
 

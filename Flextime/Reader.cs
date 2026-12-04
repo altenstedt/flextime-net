@@ -6,11 +6,12 @@ namespace Flextime;
 
 public static class Reader
 {
-    private static List<MeasurementWithZone> ReadFiles(string folder, DateTime? from = null, Action? skipped = null)
+    private static List<MeasurementWithZone> ReadFiles(string folder, DateTime? from = null, Action? skipped = null,
+        IReadOnlyList<string>? files = null)
     {
         var list = new List<MeasurementWithZone>();
 
-        foreach (var file in MeasurementFiles.From(folder, from))
+        foreach (var file in files ?? MeasurementFiles.From(folder, from))
         {
             Measurements measurements;
 
@@ -111,9 +112,14 @@ public static class Reader
     /// reads every file.  <paramref name="skipped"/> is called for each
     /// file left out, unreadable or in an unknown zone.
     /// </summary>
-    public static SortedDictionary<DateOnly, (List<MeasurementWithZone> list, long hash)> ReadWindow(string folder, DateOnly? since, Action? skipped = null)
+    /// <param name="files">
+    /// The files <see cref="MeasurementFiles.From"/> gives for the window,
+    /// when the caller has listed them already; null lists the folder.
+    /// </param>
+    public static SortedDictionary<DateOnly, (List<MeasurementWithZone> list, long hash)> ReadWindow(string folder, DateOnly? since, Action? skipped = null,
+        IReadOnlyList<string>? files = null)
     {
-        var list = ReadFiles(folder, MeasurementFiles.WindowStart(since), skipped);
+        var list = ReadFiles(folder, MeasurementFiles.WindowStart(since), skipped, files);
 
         return GroupAndHash(list, TimeSpan.MinValue, DateTimeOffset.UtcNow);
     }

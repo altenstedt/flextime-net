@@ -619,6 +619,17 @@ public class SyncPassTests : IDisposable
     }
 
     [Fact]
+    public void The_fingerprint_of_a_listing_is_that_of_the_folder()
+    {
+        var since = DateOnly.FromDateTime(DateTime.Today).AddDays(-7);
+        var files = MeasurementFiles.From(Measurements, MeasurementFiles.WindowStart(since));
+
+        Assert.Equal(
+            SyncPass.Fingerprint(Measurements, since, [ReconcilePath], "x"),
+            SyncPass.Fingerprint(files, since, [ReconcilePath], "x"));
+    }
+
+    [Fact]
     public void The_fingerprint_tells_a_link_from_its_target()
     {
         if (OperatingSystem.IsWindows())

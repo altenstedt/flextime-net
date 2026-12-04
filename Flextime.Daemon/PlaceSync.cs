@@ -24,11 +24,13 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
     /// <param name="remote">The summary items by (date, zone).</param>
     /// <param name="since">First day to compare; null compares every day.</param>
     /// <param name="note">Reports a line; true for a warning.</param>
+    /// <param name="files">The window's files, when the pass has listed them already.</param>
     public async Task Run(
         long? placesClearedAt,
         IReadOnlyDictionary<(DateOnly Date, string Zone), SummaryItemDataContract> remote,
         DateOnly? since,
-        Action<string, bool> note)
+        Action<string, bool> note,
+        IReadOnlyList<string>? files = null)
     {
         try
         {
@@ -72,7 +74,7 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
                 floor = at;
             }
 
-            var groups = PlaceFiles.Read(folder, From(since))
+            var groups = PlaceFiles.Read(folder, From(since), files)
                 .Where(item => item.Place.Timestamp >= floor)
                 .GroupBy(item => (Date: DateOnly.FromDateTime(item.Timestamp.Date), item.Zone))
                 .Where(group => !since.HasValue || group.Key.Date >= since.Value)

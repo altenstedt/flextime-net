@@ -65,6 +65,22 @@ public static class SyncPass
     {
         try
         {
+            return Fingerprint(MeasurementFiles.From(folder, MeasurementFiles.WindowStart(since)), since, stateFiles, values);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The same, of <paramref name="files"/>: what
+    /// <see cref="MeasurementFiles.From"/> gave for the window.
+    /// </summary>
+    public static string? Fingerprint(IReadOnlyList<string> files, DateOnly since, IEnumerable<string> stateFiles, params string?[] values)
+    {
+        try
+        {
             var text = new StringBuilder();
 
             Add(text, CacheFile.Format(since));
@@ -74,7 +90,7 @@ public static class SyncPass
                 Add(text, value ?? "\0");
             }
 
-            foreach (var file in MeasurementFiles.From(folder, MeasurementFiles.WindowStart(since)))
+            foreach (var file in files)
             {
                 Describe(text, file);
             }
@@ -125,10 +141,16 @@ public static class SyncPass
     /// <see cref="MaxAge"/> before <paramref name="now"/> and not after it.
     /// </summary>
     public static bool Unchanged(string path, string fingerprint, DateTimeOffset now) =>
+        UnchangedSince(path, fingerprint, now).HasValue;
+
+    /// <summary>When that pass started, if <see cref="Unchanged"/>; null otherwise.</summary>
+    public static DateTimeOffset? UnchangedSince(string path, string fingerprint, DateTimeOffset now) =>
         Last(path) is { } last
         && last.Fingerprint == fingerprint
         && last.Started <= now
-        && now - last.Started < MaxAge;
+        && now - last.Started < MaxAge
+            ? last.Started
+            : null;
 
     /// <summary>The last complete pass recorded, or null.</summary>
     public static (DateTimeOffset Started, string Fingerprint)? Last(string path)

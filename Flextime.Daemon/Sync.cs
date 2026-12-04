@@ -92,19 +92,13 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
     /// </param>
     public async Task SyncAndPrint(bool skipUnchanged = false)
     {
-        var since = DueWindow();
+        var start = Begin();
+        var (since, started, fingerprint, files) = start;
         var inSync = 0;
 
-        // Taken before anything is read, so a minute listen writes while
-        // this pass runs makes the next fingerprint differ.
-        var started = DateTimeOffset.UtcNow;
-        var fingerprint = Fingerprint();
-
-        if (skipUnchanged && since.HasValue && fingerprint != null && MaySkip(fingerprint, started))
+        if (skipUnchanged && UnchangedSince(start) is { } last)
         {
-            var last = SyncPass.Last(SyncPassPath)!.Value.Started.ToLocalTime();
-
-            AnsiConsole.WriteLine($"Nothing has changed here since the sync at {last:HH:mm:ss}; the server was not asked.");
+            AnsiConsole.WriteLine(Unchanged(last));
 
             return;
         }
@@ -124,7 +118,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
             }
 
             AnsiConsole.WriteLine(TerminalText.Clean(line));
-        }, since: since, note: (line, _) => AnsiConsole.WriteLine(TerminalText.Clean(line)));
+        }, since: since, note: (line, _) => AnsiConsole.WriteLine(TerminalText.Clean(line)), files: files);
 
         AnsiConsole.WriteLine(since.HasValue
             ? $"{inSync} days in sync since {since.Value:yyyy-MM-dd}."
@@ -144,35 +138,76 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
         }
     }
 
-    // The window a pass looks at when the full compare is not due, which
-    // is the one a skip is decided for; a full pass covers it too.
-    private string? Fingerprint() =>
-        SyncPass.Fingerprint(
-            Folder,
-            DateOnly.FromDateTime(DateTime.Today).AddDays(-WindowDays),
-            [LocationPath, LocationClearPath, TokenPath],
-            VersionHelper.GetVersion(),
-            Constants.ApiUri.ToString(),
-            computer.Id);
+    /// <summary>
+    /// What a pass starts from, taken before anything is read: the first
+    /// day it compares (null: every day), when it started, a fingerprint
+    /// of what it would send (null when none could be taken), and for a
+    /// windowed pass the files of the window, listed once for both.
+    /// </summary>
+    private sealed record Start(DateOnly? Since, DateTimeOffset Started, string? Fingerprint, IReadOnlyList<string>? Files);
+
+    /// <summary>What a scheduled sync that ends unchanged says.</summary>
+    public static string Unchanged(DateTimeOffset last) =>
+        $"Nothing has changed here since the sync at {last.ToLocalTime():HH:mm:ss}; the server was not asked.";
+
+    // The start is taken before anything is read, so a minute listen
+    // writes while this pass runs makes the next fingerprint differ.  The
+    // fingerprint covers the window a pass looks at when the full compare
+    // is not due, which is the one a skip is decided for; a full pass
+    // covers it too.
+    private Start Begin()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var since = DueWindow(today);
+        var started = DateTimeOffset.UtcNow;
+        var window = today.AddDays(-WindowDays);
+
+        List<string>? files;
+
+        try
+        {
+            files = MeasurementFiles.From(Folder, MeasurementFiles.WindowStart(window));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // No fingerprint, and the pass lists the folder itself.
+            files = null;
+        }
+
+        var fingerprint = files == null
+            ? null
+            : SyncPass.Fingerprint(
+                files,
+                window,
+                [LocationPath, LocationClearPath, TokenPath],
+                VersionHelper.GetVersion(),
+                Constants.ApiUri.ToString(),
+                computer.Id);
+
+        return new Start(since, started, fingerprint, since == window ? files : null);
+    }
+
+    private DateTimeOffset? UnchangedSince(Start start) =>
+        start is { Since: not null, Fingerprint: { } fingerprint } ? MaySkip(fingerprint, start.Started) : null;
 
     // Whatever else a pass would send that the fingerprint does not
     // cover is asked about here: a waiting mark or a hostname not yet
     // reported today means a full pass.
-    private bool MaySkip(string fingerprint, DateTimeOffset now)
+    private DateTimeOffset? MaySkip(string fingerprint, DateTimeOffset now)
     {
         if (PendingMarks.AnyWaiting)
         {
-            return false;
+            return null;
         }
 
         var hostname = computer.Hostname;
 
         if (!string.IsNullOrEmpty(hostname) && !HostnameReported(hostname, DateOnly.FromDateTime(now.UtcDateTime)))
         {
-            return false;
+            return null;
         }
 
-        return SyncPass.Unchanged(SyncPassPath, fingerprint, now);
+        return SyncPass.UnchangedSince(SyncPassPath, fingerprint, now);
     }
 
     /// <summary>
@@ -252,14 +287,16 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
     // Null when the whole history is due to be compared again, otherwise
     // the first day the next pass needs to look at.
-    private DateOnly? DueWindow()
+    private DateOnly? DueWindow() => DueWindow(DateOnly.FromDateTime(DateTime.Today));
+
+    private DateOnly? DueWindow(DateOnly today)
     {
         var last = StateFiles.TryRead(ReconcilePath) is [var text, ..]
                    && RoundTrip.TryParse(text, out var parsed)
             ? parsed
             : DateTimeOffset.MinValue;
 
-        return DueWindow(last, DateTimeOffset.UtcNow, DateOnly.FromDateTime(DateTime.Today));
+        return DueWindow(last, DateTimeOffset.UtcNow, today);
     }
 
     /// <summary>
@@ -415,9 +452,11 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
     // True when the pass was complete: every local file read, nothing
     // warned about.  A refused day is complete; the server would say the
-    // same again.
+    // same again.  Files, when given, are the window's, listed as the
+    // pass started, and not listed again.
     private async Task<bool> ActOnRemoteStatus(bool upload, Action<DayResult> output,
-        DateOnly? since = null, Action<string, bool>? note = null, CancellationToken cancellationToken = default)
+        DateOnly? since = null, Action<string, bool>? note = null, CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? files = null)
     {
         var complete = true;
         var outer = note ?? ((_, _) => { });
@@ -452,7 +491,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
 
         // A windowed pass compares only days from since on, so only the
         // files that can hold those are opened; a full pass reads all.
-        var localByDates = Reader.ReadWindow(Folder, since, () => complete = false);
+        var localByDates = Reader.ReadWindow(Folder, since, () => complete = false, files);
 
         // (Date, Zone) is unique in the response — the server stores one
         // row per day and zone — so a dictionary probes each group in
@@ -621,7 +660,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
             // refused: places would be stored for a computer it does not
             // keep.
             await new PlaceSync(httpClient, computer.Id!, Folder, LocationClearPath, ListenRunning())
-                .Run(remoteSummary?.PlacesClearedAt, remoteByKey, since, note);
+                .Run(remoteSummary?.PlacesClearedAt, remoteByKey, since, note, files);
         }
 
         if (upload && since is null)
