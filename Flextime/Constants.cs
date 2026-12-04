@@ -6,15 +6,16 @@ public static class Constants
         $"{Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify)}/Flextime/measurements";
 
     // FLEXTIME_API_URI lets an installed client follow the API to a new host
-    // without a rebuild. Only an https origin is accepted; anything else falls
-    // back to the built-in default.
+    // without a rebuild. Only an https origin is accepted, or http on a
+    // loopback host (localhost, 127.0.0.1, ::1) for a test API on this
+    // machine; anything else falls back to the built-in default.
     public static readonly Uri ApiUri = ApiUriFrom(Environment.GetEnvironmentVariable("FLEXTIME_API_URI"));
 
     // Scheme, host and port only: a path is dropped, and so is any user
     // info, which would otherwise be printed by info.
     public static Uri ApiUriFrom(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && uri.Scheme == Uri.UriSchemeHttps
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
             ? new Uri(uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) + "/", UriKind.Absolute)
             : new Uri("https://api.flextime.inhill.com/", UriKind.Absolute);
 
