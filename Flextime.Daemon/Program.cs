@@ -39,16 +39,21 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 
 builder.Services.AddSingleton(computer);
 builder.Services.AddSingleton(deviceCode);
-builder.Services.AddSingleton<Sync>();
-builder.Services.AddSingleton<PrintInfo>();
-builder.Services.AddSingleton<PrintData>();
-builder.Services.AddSingleton<Export>();
 builder.Services.AddSingleton<PolicyClient>();
 builder.Services.AddSingleton<Installer>();
-builder.Services.AddSingleton<LocationClient>();
-builder.Services.AddSingleton<ComputerClient>();
-builder.Services.AddSingleton<PauseCommand>();
 builder.Services.AddApiHttpClient(accessToken, expires, refreshToken);
+
+// Every command is built with all of these, and each takes an
+// HttpClient as it is made.  Lazy, so that listen, which runs for days
+// and never calls the API, holds no clients, handlers or resilience
+// pipelines.
+builder.Services.AddLazySingleton<Sync>();
+builder.Services.AddLazySingleton<PrintInfo>();
+builder.Services.AddLazySingleton<PrintData>();
+builder.Services.AddLazySingleton<Export>();
+builder.Services.AddLazySingleton<LocationClient>();
+builder.Services.AddLazySingleton<ComputerClient>();
+builder.Services.AddLazySingleton<PauseCommand>();
 
 builder.Logging.AddFilter("Flextime",
     Enum.TryParse<LogLevel>(Environment.GetEnvironmentVariable("FLEXTIME_LOG_LEVEL"), out var logLevel)

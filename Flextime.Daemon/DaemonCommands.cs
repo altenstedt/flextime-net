@@ -8,19 +8,29 @@ using Spectre.Console;
 
 namespace Flextime.Daemon;
 
+// The commands that call the API take their clients lazily: each one
+// makes an HttpClient as it is built, and listen needs none of them.
 public class DaemonCommands(
-    PrintInfo printInfo,
-    PrintData printData,
-    Export export,
+    Lazy<PrintInfo> lazyPrintInfo,
+    Lazy<PrintData> lazyPrintData,
+    Lazy<Export> lazyExport,
     ILogger<DaemonCommands> logger,
     ILogger<UserInputMonitor> monitorLogger,
     DeviceCode deviceCode,
-    Sync sync,
+    Lazy<Sync> lazySync,
     Installer installer,
-    LocationClient locationClient,
-    ComputerClient computerClient,
-    PauseCommand pauseCommand)
+    Lazy<LocationClient> lazyLocationClient,
+    Lazy<ComputerClient> lazyComputerClient,
+    Lazy<PauseCommand> lazyPauseCommand)
 {
+    private PrintInfo printInfo => lazyPrintInfo.Value;
+    private PrintData printData => lazyPrintData.Value;
+    private Export export => lazyExport.Value;
+    private Sync sync => lazySync.Value;
+    private LocationClient locationClient => lazyLocationClient.Value;
+    private ComputerClient computerClient => lazyComputerClient.Value;
+    private PauseCommand pauseCommand => lazyPauseCommand.Value;
+
     /// <summary>Flextime -- track working hours. Without a command, status runs.</summary>
     [Command("")]
     [ConsoleAppFilter<NoArgumentsFilter>]

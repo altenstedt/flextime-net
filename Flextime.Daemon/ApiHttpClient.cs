@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Flextime.Daemon;
@@ -35,5 +36,18 @@ public static class ApiHttpClient
             })
             .ConfigurePrimaryHttpMessageHandler<RefreshTokenDelegatingHandler>()
             .AddStandardResilienceHandler();
+    }
+
+    /// <summary>
+    /// Registers <typeparamref name="T"/> as a singleton, and a
+    /// <see cref="Lazy{T}"/> of it that makes it on first use.
+    /// </summary>
+    public static void AddLazySingleton<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors
+                                    | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(
+        this IServiceCollection services) where T : class
+    {
+        services.AddSingleton<T>();
+        services.AddSingleton(provider => new Lazy<T>(provider.GetRequiredService<T>));
     }
 }
