@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace Flextime.Daemon;
@@ -21,7 +20,7 @@ public static class TokenStorage
         // A file this cannot make sense of reads as logged out, so that
         // login can write over it and logout remove it.
         if (lines.Length < 2
-            || !DateTimeOffset.TryParse(lines[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var expires))
+            || !RoundTrip.TryParse(lines[1], out var expires))
         {
             return (string.Empty, DateTimeOffset.MinValue, string.Empty);
         }

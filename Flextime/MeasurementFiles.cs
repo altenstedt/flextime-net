@@ -118,11 +118,16 @@ public static class MeasurementFiles
     public static FileStream OpenRead(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
-    private static bool TryStarted(string file, out DateTime started) =>
-        DateTime.TryParseExact(
-            Path.GetFileNameWithoutExtension(file),
-            "yyyy-MM-ddTHHmmss",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
-            out started);
+    private static bool TryStarted(string file, out DateTime started)
+    {
+        var name = Path.GetFileNameWithoutExtension(file.AsSpan());
+
+        return FixedDates.TryReadStart(name, out started)
+               || DateTime.TryParseExact(
+                   name,
+                   "yyyy-MM-ddTHHmmss",
+                   CultureInfo.InvariantCulture,
+                   DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                   out started);
+    }
 }

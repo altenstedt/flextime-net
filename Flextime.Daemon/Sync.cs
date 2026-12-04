@@ -255,8 +255,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
     private DateOnly? DueWindow()
     {
         var last = StateFiles.TryRead(ReconcilePath) is [var text, ..]
-                   && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                       out var parsed)
+                   && RoundTrip.TryParse(text, out var parsed)
             ? parsed
             : DateTimeOffset.MinValue;
 
