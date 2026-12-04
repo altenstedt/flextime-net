@@ -696,7 +696,16 @@ public class UserInputMonitor(
         // would otherwise push past the input that woke the computer, and
         // before the measurement is stamped, so that the measurement comes
         // at or after the place it was taken at.
-        var placesChanged = kind != Measurement.Types.Kind.Stop && await TickPlaces(wake);
+        //
+        // Not while the screen is locked on macOS, where no measurement is
+        // taken then.  In the night's dark wakes the network is half up:
+        // Wi-Fi joins in some and is gone in others while the VPN's tunnel
+        // stays, and every read flipped the place between the router and
+        // unknown, a file write and a sync each time.  The first minute
+        // after the unlock reads it again, before it is stamped.
+        var holdPlaces = OperatingSystem.IsMacOS() && kind == Measurement.Types.Kind.Measurement && sessionLocked;
+
+        var placesChanged = kind != Measurement.Types.Kind.Stop && await TickPlaces(wake, holdPlaces);
 
         if (kind == Measurement.Types.Kind.Start) {
             logger.LogDebug("Start measurement at {Now:o}", DateTimeOffset.Now);
@@ -782,7 +791,7 @@ public class UserInputMonitor(
     }
 
     // Never lets a failure to read the network stop a measurement.
-    private async Task<bool> TickPlaces(bool wake)
+    private async Task<bool> TickPlaces(bool wake, bool hold)
     {
         if (placeRecorder == null)
         {
@@ -791,7 +800,7 @@ public class UserInputMonitor(
 
         try
         {
-            var update = await placeRecorder.Tick(wake);
+            var update = await placeRecorder.Tick(wake, hold);
 
             if (update.ClearedAt is { } clearedAt)
             {
@@ -837,6 +846,15 @@ public class UserInputMonitor(
                 // wake that ends the pause reads the network again.
                 if (pauseGate.Paused)
                 {
+                    return;
+                }
+
+                // Locked, as the last minute found it: see MarkCore.  The
+                // unlocked minute after it reads the network.
+                if (OperatingSystem.IsMacOS() && Volatile.Read(ref sessionLocked))
+                {
+                    placeRecorder.Hold();
+
                     return;
                 }
 

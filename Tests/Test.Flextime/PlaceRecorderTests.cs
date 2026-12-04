@@ -165,6 +165,74 @@ public class PlaceRecorderTests
     }
 
     [Fact]
+    public async Task A_held_tick_leaves_the_network_unread_and_the_next_reads_it_like_a_wake()
+    {
+        var (recorder, source, clock) = Create();
+
+        await recorder.Tick(wake: false);
+        Assert.Equal(1, source.Reads);
+
+        // Locked through the night: the dark wakes find the router, then
+        // none behind the VPN's tunnel, and none of it is read.
+        source.Network = new PlaceReading(0, PlaceFlags.Tunnel | PlaceFlags.Vpn);
+
+        for (var minute = 1; minute <= 30; minute += 7)
+        {
+            clock.Now = Start.AddMinutes(minute);
+            Assert.False((await recorder.Tick(wake: true, hold: true)).Changed);
+        }
+
+        Assert.Equal(1, source.Reads);
+        Assert.Equal([(Seconds(Start), Home, 0u)], Points(recorder));
+
+        // Unlocked at the office within the fallback interval: read at
+        // once, and again while the network comes up, as after a wake.
+        clock.Now = Start.AddMinutes(32);
+        source.Script.Enqueue(new PlaceReading(0, 0, Online: false));
+        source.Network = new PlaceReading(Office, 0);
+
+        Assert.True((await recorder.Tick(wake: false)).Changed);
+        Assert.Equal(3, source.Reads);
+        Assert.Equal((Seconds(Start.AddMinutes(32).AddSeconds(3)), Office, 0u), Points(recorder)[^1]);
+
+        // And once only.
+        clock.Now = Start.AddMinutes(33);
+        await recorder.Tick(wake: false);
+        Assert.Equal(3, source.Reads);
+    }
+
+    [Fact]
+    public async Task A_held_tick_still_records_location_turned_off()
+    {
+        var (recorder, source, clock) = Create();
+
+        await recorder.Tick(wake: false);
+
+        clock.Now = Start.AddMinutes(1);
+        source.Settings = new PlaceSettings(false, 0);
+
+        Assert.True((await recorder.Tick(wake: false, hold: true)).Changed);
+        Assert.Equal((Seconds(Start.AddMinutes(1)), 0ul, PlaceFlags.LocationOff), Points(recorder)[^1]);
+        Assert.Equal(1, source.Reads);
+    }
+
+    [Fact]
+    public async Task A_network_change_left_unread_makes_the_next_tick_read()
+    {
+        var (recorder, source, clock) = Create();
+
+        await recorder.Tick(wake: false);
+
+        recorder.Hold();
+
+        clock.Now = Start.AddMinutes(1);
+        source.Network = new PlaceReading(Office, 0);
+
+        Assert.True((await recorder.Tick(wake: false)).Changed);
+        Assert.Equal(2, source.Reads);
+    }
+
+    [Fact]
     public async Task Wake_reads_the_network_before_the_measurement_even_when_not_due()
     {
         var (recorder, source, clock) = Create();

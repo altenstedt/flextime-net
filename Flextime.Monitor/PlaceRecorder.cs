@@ -67,6 +67,10 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
     private DateTimeOffset? lastSample;
     private uint clearedAt;
 
+    // The network went unread for a locked screen; the first read after
+    // it is taken like a wake's.
+    private volatile bool held;
+
     // Reads are numbered as they start, and the network may be read
     // outside the caller's lock: a slow read that is recorded after a
     // later one would otherwise put back the place that was left.
@@ -119,7 +123,12 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
     /// Called every minute, before the measurement is stamped, so that a
     /// measurement after a wake or a change already has its place.
     /// </summary>
-    public async Task<PlaceUpdate> Tick(bool wake)
+    /// <param name="wake">The computer just woke: read now, and again while the network comes up.</param>
+    /// <param name="hold">
+    /// Leave the network unread this minute: the settings are still
+    /// read, and the next tick without it reads the network like a wake.
+    /// </param>
+    public async Task<PlaceUpdate> Tick(bool wake, bool hold = false)
     {
         var settings = source.ReadSettings();
 
@@ -159,6 +168,19 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
             return new PlaceUpdate(changed, cleared);
         }
 
+        if (hold)
+        {
+            Hold();
+
+            return new PlaceUpdate(changed, cleared);
+        }
+
+        if (held)
+        {
+            held = false;
+            wake = true;
+        }
+
         var due = wake || current == null || IsOff(current) || lastSample == null
                   || Now() - lastSample.Value >= FallbackInterval;
 
@@ -171,6 +193,12 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
 
         return new PlaceUpdate(changed || sample.Changed, cleared, sample.Pending);
     }
+
+    /// <summary>
+    /// A network change went unread: the next <see cref="Tick"/> reads
+    /// the network like a wake's, whatever the timer says.
+    /// </summary>
+    public void Hold() => held = true;
 
     /// <summary>The network changed: sample now, whatever the timer says.</summary>
     public async Task<PlaceUpdate> NetworkChanged() =>
