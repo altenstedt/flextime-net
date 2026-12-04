@@ -48,10 +48,18 @@ public static class StateFiles
 
     /// <summary>
     /// The place clear marker: nothing before its time exists, locally
-    /// or on the server.  Written by location clear and by sync; read
-    /// by listen every tick, which a whole-file replace makes safe.
+    /// or on the server.  Written by location clear and by sync, under
+    /// <see cref="LocationClearLockPath"/>; read by listen every tick
+    /// without it, which a whole-file replace makes safe.
     /// </summary>
     public static readonly string LocationClearPath = Path.Combine(Folder, "location-clear.txt");
+
+    /// <summary>
+    /// Held while the clear marker is read and rewritten and the local
+    /// files are cleared to it; never across a request.  Next to the
+    /// marker: see <see cref="LocationClient.MarkerLockPath"/>.
+    /// </summary>
+    public static readonly string LocationClearLockPath = Path.Combine(Folder, "location-clear.lock");
 
     /// <summary>
     /// The pause: written by the pause command, read by listen every

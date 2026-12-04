@@ -39,12 +39,29 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
             if (marker is { Pending: true })
             {
                 // A clear the server has not confirmed comes first: until
-                // it has, an upload could not be told from history.
-                await LocationClient.Delete(httpClient, computerId, CancellationToken.None);
+                // it has, an upload could not be told from history.  Sent
+                // at the marker's time, which a clear made offline keeps:
+                // at the time of the request, it would also drop what was
+                // recorded in between.
+                var cleared = await LocationClient.DeleteOwn(httpClient, computerId, marker.At, CancellationToken.None);
 
-                LocationClient.ConfirmDelete(marker.At, markerPath);
+                if (await Marker(note, () => LocationClient.ConfirmDelete(marker.At, cleared, markerPath, folder, listenRunning, LockWait)) == null)
+                {
+                    return;
+                }
 
                 note("Place history removed from the server.", false);
+
+                marker = Location.ReadClear(markerPath);
+
+                if (marker is { Pending: true })
+                {
+                    // Cleared again here meanwhile: that clear's delete
+                    // comes first, next sync.
+                    note("Places not synced: a newer clear waits for the server, trying again next sync.", true);
+
+                    return;
+                }
             }
 
             var floor = marker?.At ?? 0u;
@@ -59,19 +76,32 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
                 placesClearedAt = null;
             }
 
-            if (placesClearedAt is { } cleared && cleared > floor)
+            if (placesClearedAt is { } serverCleared && serverCleared > floor)
             {
                 // Cleared from another computer: clear here too, so this
                 // one neither shows nor uploads what it held before.
-                var at = (uint)Math.Min(cleared, uint.MaxValue);
+                var at = (uint)Math.Min(serverCleared, uint.MaxValue);
 
-                Location.WriteClear(new ClearMarker(at, Pending: false), markerPath);
+                if (await Marker(note, () => LocationClient.Adopt(at, markerPath, folder, listenRunning, LockWait)) is not { } adopted)
+                {
+                    return;
+                }
 
-                var rewritten = LocationClient.ClearLocal(at, folder, listenRunning);
+                // Moved by a clear here meanwhile, the marker may already
+                // be past it; then there was nothing to take.
+                if (adopted.Adopted)
+                {
+                    note($"Place history was cleared on {FormatTime(at)}; removed from {adopted.Rewritten} local files.", false);
+                }
 
-                note($"Place history was cleared on {FormatTime(at)}; removed from {rewritten} local files.", false);
+                if (adopted.Marker is { Pending: true })
+                {
+                    note("Places not synced: a newer clear waits for the server, trying again next sync.", true);
 
-                floor = at;
+                    return;
+                }
+
+                floor = Math.Max(floor, adopted.Marker?.At ?? 0);
             }
 
             var groups = PlaceFiles.Read(folder, From(since), files)
@@ -135,10 +165,40 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
                     : $"{group.Key.Date:yyyy-MM-dd} {group.Key.Zone}: {count} place changes [synced]", false);
             }
         }
-        catch (Exception exception) when (exception is HttpRequestException or TimeoutRejectedException or JsonException)
+        catch (Exception exception) when (exception is HttpRequestException or HttpIOException or TimeoutRejectedException or JsonException)
         {
             note($"Places not synced, trying again next sync: {exception.Message}", true);
         }
+    }
+
+    /// <summary>
+    /// How long a sync waits for the marker lock: a clear holds it for
+    /// as long as it rewrites the local files, and sync tries again next
+    /// pass anyway.
+    /// </summary>
+    public static readonly TimeSpan LockWait = TimeSpan.FromSeconds(2);
+
+    // A marker that cannot be locked or written ends the places for this
+    // pass, with a warning, so it is not counted complete; the activity
+    // is uploaded by now, and the next pass tries it all again.  Null
+    // when it ended them.
+    private static async Task<T?> Marker<T>(Action<string, bool> note, Func<Task<T?>> change) where T : struct
+    {
+        try
+        {
+            if (await change() is { } changed)
+            {
+                return changed;
+            }
+
+            note("Places not synced: the clear marker is in use, trying again next sync.", true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            note($"Places not synced: the clear marker could not be written, trying again next sync: {exception.Message}", true);
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -167,6 +227,10 @@ public record PlaceDataContract(
 
 public record PlacesDataContract(string Zone, PlaceDataContract[] Items);
 
+/// <param name="PlacesClearedAt">The time the server's places are cleared from, in seconds: the answer to a clear from api-version 1.11.</param>
+public record PlacesClearedDataContract(long PlacesClearedAt);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(PlacesDataContract))]
+[JsonSerializable(typeof(PlacesClearedDataContract))]
 internal partial class PlacesSourceGenerationContext : JsonSerializerContext;

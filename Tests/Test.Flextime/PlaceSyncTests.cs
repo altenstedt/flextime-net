@@ -67,6 +67,9 @@ public class PlaceSyncTests : IDisposable
     private static HttpResponseMessage Json(string json) =>
         new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
+    // What a clear from api-version 1.11 answers.
+    private static HttpResponseMessage Cleared(long at) => Json($$"""{"placesClearedAt":{{at}}}""");
+
     private Sync CreateSync(FakeApi api, string computerId = ComputerId) =>
         new(new Factory(api), new Computer(computerId, "Test"))
         {
@@ -360,7 +363,11 @@ public class PlaceSyncTests : IDisposable
 
         var api = new FakeApi
         {
-            Respond = request => request.Method == HttpMethod.Get ? Json(EmptySummary) : new HttpResponseMessage(HttpStatusCode.NoContent),
+            Respond = request => request.Method == HttpMethod.Get
+                ? Json(EmptySummary)
+                : request.Method == HttpMethod.Delete
+                    ? Cleared(Morning + 10)
+                    : new HttpResponseMessage(HttpStatusCode.NoContent),
         };
 
         await CreateSync(api).SyncAndLog(NullLogger.Instance);
@@ -369,7 +376,7 @@ public class PlaceSyncTests : IDisposable
             [
                 (HttpMethod.Get, $"/{ComputerId}/summary?api-version=1.5"),
                 (HttpMethod.Patch, $"/{ComputerId}"),
-                (HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.5"),
+                (HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.11&at={Morning + 10}"),
                 (HttpMethod.Patch, $"/{ComputerId}/places?api-version=1.5"),
             ],
             Calls(api));
@@ -404,7 +411,7 @@ public class PlaceSyncTests : IDisposable
             [
                 (HttpMethod.Get, $"/{ComputerId}/summary?api-version=1.5"),
                 (HttpMethod.Patch, $"/{ComputerId}"),
-                (HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.5"),
+                (HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.11&at={Morning + 10}"),
             ],
             Calls(api));
         Assert.True(Location.ReadClear(markerPath)!.Pending);
@@ -640,6 +647,233 @@ public class PlaceSyncTests : IDisposable
     {
         Assert.Null(PlaceSync.From(null));
         Assert.Equal(new DateTime(2026, 10, 5, 0, 0, 0, DateTimeKind.Utc), PlaceSync.From(new DateOnly(2026, 10, 6)));
+    }
+
+    private PlaceSync CreatePlaceSync(FakeApi api) =>
+        new(new HttpClient(api, disposeHandler: false) { BaseAddress = new Uri("https://api.example/") },
+            ComputerId, Measurements, Path.Combine(folder, "location-clear.txt"), listenRunning: false);
+
+    private static readonly Dictionary<(DateOnly Date, string Zone), SummaryItemDataContract> NothingRemote = [];
+
+    private uint[] LocalPlaces() => PlaceFiles.Read(Measurements).Select(item => item.Place.Timestamp).ToArray();
+
+    private static uint[] Uploaded(FakeApi api) => api.Requests
+        .Where(request => request.Method == HttpMethod.Patch && request.Uri.Contains("/places?"))
+        .SelectMany(request => JsonDocument.Parse(request.Body!).RootElement.GetProperty("items").EnumerateArray())
+        .Select(item => item.GetProperty("timestamp").GetUInt32())
+        .ToArray();
+
+    [Fact]
+    public async Task An_offline_clear_keeps_what_was_recorded_until_the_reconnect()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+        var clearedAt = Morning + 100;
+
+        WriteFile("2026-10-12T080000.bin", [Morning], (Morning, 1, 0), (Morning + 200, 2, 0), (Morning + 300, 3, 0));
+
+        // Offline: the delete fails, the marker waits.
+        await LocationClient.ClearComputer(clearedAt, (_, _) => throw new HttpRequestException("No route to host"),
+            Measurements, markerPath, listenRunning: false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ClearMarker(clearedAt, Pending: true), Location.ReadClear(markerPath));
+
+        // Back online much later; the server takes the time sent.
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Delete ? Cleared(clearedAt) : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        var notes = new List<(string Line, bool Warning)>();
+
+        await CreatePlaceSync(api).Run(null, NothingRemote, null, (line, warning) => notes.Add((line, warning)));
+
+        Assert.Equal((HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.11&at={clearedAt}"), Calls(api)[0]);
+        Assert.Equal(new ClearMarker(clearedAt, Pending: false), Location.ReadClear(markerPath));
+        Assert.Equal([Morning + 200, Morning + 300], LocalPlaces());
+        Assert.Equal([Morning + 200, Morning + 300], Uploaded(api));
+        Assert.DoesNotContain(notes, note => note.Warning);
+
+        // The next summary carries the clear: nothing to take.
+        notes.Clear();
+
+        await CreatePlaceSync(new FakeApi()).Run(clearedAt, NothingRemote, null, (line, warning) => notes.Add((line, warning)));
+
+        Assert.Equal([Morning + 200, Morning + 300], LocalPlaces());
+        Assert.DoesNotContain(notes, note => note.Line.Contains("was cleared"));
+    }
+
+    [Fact]
+    public async Task An_online_clear_is_not_taken_for_one_from_elsewhere()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+        var clearedAt = Morning + 100;
+
+        WriteFile("2026-10-12T080000.bin", [Morning], (Morning, 1, 0), (Morning + 200, 2, 0));
+
+        var api = new FakeApi { Respond = _ => Cleared(clearedAt) };
+        var httpClient = new HttpClient(api, disposeHandler: false) { BaseAddress = new Uri("https://api.example/") };
+
+        var outcome = await LocationClient.ClearComputer(clearedAt,
+            (at, token) => LocationClient.DeleteOwn(httpClient, ComputerId, at, token),
+            Measurements, markerPath, listenRunning: false, TestContext.Current.CancellationToken);
+
+        Assert.Null(outcome.Error);
+        Assert.Equal(new ClearMarker(clearedAt, Pending: false), Location.ReadClear(markerPath));
+
+        var notes = new List<string>();
+        var next = new FakeApi();
+
+        await CreatePlaceSync(next).Run(clearedAt, NothingRemote, null, (line, _) => notes.Add(line));
+
+        Assert.DoesNotContain(notes, line => line.Contains("cleared"));
+        Assert.DoesNotContain(next.Requests, request => request.Method == HttpMethod.Delete);
+        Assert.Equal([Morning + 200], LocalPlaces());
+    }
+
+    [Fact]
+    public async Task A_clear_here_during_the_retry_stays_pending_and_holds_the_uploads()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+
+        WriteFile("2026-10-12T080000.bin", [Morning], (Morning + 20, 2, 0), (Morning + 600, 3, 0));
+        Location.WriteClear(new ClearMarker(Morning + 10, Pending: true), markerPath);
+
+        var api = new FakeApi
+        {
+            Respond = request =>
+            {
+                if (request.Method == HttpMethod.Delete)
+                {
+                    // location clear, run while the request is out.
+                    Location.WriteClear(new ClearMarker(Morning + 500, Pending: true), markerPath);
+
+                    return Cleared(Morning + 10);
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            },
+        };
+
+        var notes = new List<(string Line, bool Warning)>();
+
+        // The summary, read before, still has the older clear.
+        await CreatePlaceSync(api).Run(Morning + 10, NothingRemote, null, (line, warning) => notes.Add((line, warning)));
+
+        Assert.Equal(new ClearMarker(Morning + 500, Pending: true), Location.ReadClear(markerPath));
+        Assert.Empty(Uploaded(api));
+        Assert.Contains(notes, note => note.Warning);
+    }
+
+    [Fact]
+    public async Task A_retry_falls_back_to_1_5_on_an_older_api()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+
+        WriteFile("2026-10-12T080000.bin", [Morning], (Morning + 20, 2, 0));
+        Location.WriteClear(new ClearMarker(Morning + 10, Pending: true), markerPath);
+
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Delete && request.RequestUri!.Query.Contains("1.11")
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        await CreatePlaceSync(api).Run(null, NothingRemote, null, (_, _) => { });
+
+        Assert.Equal(
+            [
+                (HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.11&at={Morning + 10}"),
+                (HttpMethod.Delete, $"/{ComputerId}/places?api-version=1.5"),
+                (HttpMethod.Patch, $"/{ComputerId}/places?api-version=1.5"),
+            ],
+            Calls(api));
+        Assert.Equal(new ClearMarker(Morning + 10, Pending: false), Location.ReadClear(markerPath));
+    }
+
+    [Fact]
+    public async Task An_older_clear_from_elsewhere_keeps_a_newer_pending_one()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+
+        Location.WriteClear(new ClearMarker(6000, Pending: true), markerPath);
+
+        var older = await LocationClient.Adopt(5000, markerPath, Measurements, listenRunning: false, TimeSpan.Zero,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((new ClearMarker(6000, Pending: true), false, 0), older);
+        Assert.Equal(new ClearMarker(6000, Pending: true), Location.ReadClear(markerPath));
+
+        // A later one moves it up and still leaves the delete waiting.
+        var later = await LocationClient.Adopt(7000, markerPath, Measurements, listenRunning: false, TimeSpan.Zero,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ClearMarker(7000, Pending: true), later!.Value.Marker);
+        Assert.True(later.Value.Adopted);
+        Assert.Equal(new ClearMarker(7000, Pending: true), Location.ReadClear(markerPath));
+    }
+
+    [Fact]
+    public async Task A_marker_that_cannot_be_written_ends_the_places_but_not_the_pass()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+        var recordPath = Path.Combine(folder, "sync-pass.txt");
+
+        Location.SetOn(true, Path.Combine(folder, "location.txt"));
+        WriteFile("2026-10-12T080000.bin", [Morning, Morning + 60], (Morning, 1, 0), (Morning + 20, 2, 0));
+
+        // Nothing replaces a folder.
+        Directory.CreateDirectory(markerPath);
+
+        var summary = $$"""{"name":"Test","placesClearedAt":{{Morning + 10}},"items":[]}""";
+
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Get ? Json(summary) : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        var lines = new List<string>();
+
+        await CreateSync(api).SyncAndLog(new ListLogger(lines));
+        await CreateSync(api).SyncAndPrint();
+
+        // The activity went up, the places waited, and no pass counted
+        // as complete.
+        Assert.Contains((HttpMethod.Patch, $"/{ComputerId}"), Calls(api));
+        Assert.DoesNotContain(Calls(api), call => call.Item2.Contains("/places"));
+        Assert.Contains(lines, line => line.Contains("clear marker could not be written"));
+        Assert.False(File.Exists(recordPath));
+        Assert.Equal([Morning, Morning + 20], LocalPlaces());
+
+        // Writable again, the next pass takes it.
+        Directory.Delete(markerPath);
+
+        await CreateSync(api).SyncAndPrint();
+
+        Assert.Equal(new ClearMarker(Morning + 10, Pending: false), Location.ReadClear(markerPath));
+        Assert.Equal([Morning + 20], LocalPlaces());
+        Assert.True(File.Exists(recordPath));
+    }
+
+    [Fact]
+    public async Task A_marker_in_use_ends_the_places_with_a_warning()
+    {
+        var markerPath = Path.Combine(folder, "location-clear.txt");
+
+        WriteFile("2026-10-12T080000.bin", [Morning], (Morning, 1, 0), (Morning + 20, 2, 0));
+
+        var notes = new List<(string Line, bool Warning)>();
+        var api = new FakeApi();
+
+        using (SingleInstance.TryAcquire(LocationClient.MarkerLockPath(markerPath)))
+        {
+            await CreatePlaceSync(api).Run(Morning + 10, NothingRemote, null, (line, warning) => notes.Add((line, warning)));
+        }
+
+        Assert.Contains(notes, note => note.Warning && note.Line.Contains("in use"));
+        Assert.Null(Location.ReadClear(markerPath));
+        Assert.Empty(api.Requests);
+        Assert.Equal([Morning, Morning + 20], LocalPlaces());
     }
 
         private sealed class ListLogger(List<string> lines) : Microsoft.Extensions.Logging.ILogger

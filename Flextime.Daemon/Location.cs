@@ -43,7 +43,11 @@ public static class Location
         return new ClearMarker(seconds, lines.Any(line => line.Trim() == Pending));
     }
 
-    /// <summary>Replaces the marker whole, so listen never reads half of one.</summary>
+    /// <summary>
+    /// Replaces the marker whole, so listen never reads half of one.
+    /// Outside a test, only under the marker lock: see
+    /// <see cref="LocationClient.LockMarker"/>.
+    /// </summary>
     public static void WriteClear(ClearMarker marker, string? path = null) =>
         StateFiles.Replace(
             path ?? StateFiles.LocationClearPath,
