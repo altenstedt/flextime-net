@@ -7,6 +7,51 @@ for what each measure is and how noisy it is.
 
 <!-- results: newest first -->
 
+## 2026-12-04 7.27.7 a5dbf09
+
+- Result: `results/2026-12-04-7.27.7-a5dbf09.json`
+- Binary: 16,756,144 bytes; API: flextime-api 30aeada (TestApi)
+- Machine: Mac16,8, Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1 (26B131), battery; load at start { 1.29 2.62 3.21 }
+- History: 690 days, 4694 files, 220,705 measurements
+- Notes: Place probe without scutil or arp (SystemConfiguration and a sysctl route dump), place reads held while the screen is locked, network-change events only with location on, skipped syncs silent and sync.log rotated at 1 MB. The benchmark counts listen's own process only, so the scutil it no longer starts (about 260 M instructions per probe as a process of its own) does not show here; listen's in-process probe costs a few ms per read instead. Baseline for this branch: results/2026-12-04-7.27.7-1c86d43.json (7.27.7, same day): skipped sync 249 M instructions. Mac in use, on battery.
+
+Medians (p90 in brackets) of 15 runs for startup and sync, 3 for listen (180 s windows).
+
+| Measure | Median | p90 |
+| --- | ---: | ---: |
+| `--version` wall ms | 22.2 | 28.3 |
+| `--version` peak footprint MB | 12.9 | 12.9 |
+| `--help` wall ms | 19.1 | 19.9 |
+| `--help` peak footprint MB | 11.0 | 11.0 |
+| sync no-op CPU ms | 32.0 | 34.9 |
+| sync no-op wall ms | 41 | 45 |
+| sync no-op peak footprint MB | 9.9 | 9.9 |
+| sync no-op instructions (M) | 248 | 249 |
+| sync no-op requests | 0 | 0 |
+| sync new minute CPU ms | 51.4 | 54.1 |
+| sync new minute wall ms | 68 | 71 |
+| sync new minute peak footprint MB | 19.2 | 19.3 |
+| sync new minute instructions (M) | 437 | 438 |
+| sync new minute requests | 2 | 2 |
+| listen idle CPU-s/hour | 0.25 | 0.27 |
+| listen idle package-idle wakeups/min | 0.0 | 0.3 |
+| listen idle interrupt wakeups/min | 7.0 | 7.0 |
+| listen idle instructions (M)/min | 7.1 | 7.2 |
+| listen footprint MB | 17.4 | 17.4 |
+| listen threads | 9 | 11 |
+| listen open fds | 7 | 7 |
+| listen pipes | 2 | 2 |
+| listen `/` open (not cwd) | 0 | 0 |
+| listen under file churn CPU-s/hour | 0.75 | 0.79 |
+| listen under churn interrupt wakeups/min | 6.3 | 6.3 |
+| listen CPU-s/hour added by file churn | 0.52 | |
+
+Requests per sync new minute run:
+
+- GET /{id}/summary?api-version=1.5&since=…: 1
+- PATCH /{id}: 1
+
+
 ## 2026-12-04 7.27.6 43b7f7e
 
 - Result: `results/2026-12-04-7.27.6-43b7f7e.json`
