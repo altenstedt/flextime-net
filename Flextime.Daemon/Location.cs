@@ -27,8 +27,10 @@ public static class Location
     /// <summary>Whether location was ever turned on or off here.</summary>
     public static bool WasEverSet(string? path = null) => StateFiles.TryRead(path ?? StateFiles.LocationPath) != null;
 
+    // Replaced whole: listen reads it every tick, and a torn read would
+    // be off.
     public static void SetOn(bool on, string? path = null) =>
-        StateFiles.Write(path ?? StateFiles.LocationPath, on ? "on" : "off", DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
+        StateFiles.Replace(path ?? StateFiles.LocationPath, on ? "on" : "off", DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
 
     public static ClearMarker? ReadClear(string? path = null)
     {
@@ -41,8 +43,9 @@ public static class Location
         return new ClearMarker(seconds, lines.Any(line => line.Trim() == Pending));
     }
 
+    /// <summary>Replaces the marker whole, so listen never reads half of one.</summary>
     public static void WriteClear(ClearMarker marker, string? path = null) =>
-        StateFiles.Write(
+        StateFiles.Replace(
             path ?? StateFiles.LocationClearPath,
             marker.At.ToString(CultureInfo.InvariantCulture),
             DateTimeOffset.FromUnixTimeSeconds(marker.At).ToLocalTime().ToString("O", CultureInfo.InvariantCulture),

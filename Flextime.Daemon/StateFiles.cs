@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Flextime.Daemon;
 
 /// <summary>
@@ -46,7 +48,8 @@ public static class StateFiles
 
     /// <summary>
     /// The place clear marker: nothing before its time exists, locally
-    /// or on the server.  Written by location clear and by sync.
+    /// or on the server.  Written by location clear and by sync; read
+    /// by listen every tick, which a whole-file replace makes safe.
     /// </summary>
     public static readonly string LocationClearPath = Path.Combine(Folder, "location-clear.txt");
 
@@ -93,12 +96,69 @@ public static class StateFiles
         File.WriteAllLines(path, lines);
     }
 
+    /// <summary>
+    /// Writes <paramref name="path"/> whole, through a temporary file
+    /// and one rename, for a file another process reads at any moment:
+    /// truncated first, as <see cref="Write"/> does, a reader could find
+    /// it empty, and an empty location.txt reads as off.
+    /// </summary>
+    /// <remarks>
+    /// On Windows the rename fails while a reader holds the file without
+    /// FileShare.Delete — an older version, a virus scanner — so it is
+    /// tried a few times before giving up.  Windows reports that as
+    /// either exception.
+    /// </remarks>
+    public static void Replace(string path, params string[] lines)
+    {
+        var directory = Path.GetDirectoryName(path);
+
+        if (!string.IsNullOrEmpty(directory))
+        {
+            PrivateFolder.Ensure(directory);
+        }
+
+        // As File.WriteAllLines writes them: UTF-8 without a mark.
+        var bytes = new UTF8Encoding(false).GetBytes(string.Concat(lines.Select(line => line + Environment.NewLine)));
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                PrivateFile.Replace(path, stream => stream.Write(bytes));
+
+                return;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < ReplaceAttempts)
+            {
+                Thread.Sleep(ReplaceRetry);
+            }
+        }
+    }
+
+    private const int ReplaceAttempts = 5;
+    private static readonly TimeSpan ReplaceRetry = TimeSpan.FromMilliseconds(50);
+
     /// <summary>Returns null when the file is missing or unreadable.</summary>
+    /// <remarks>
+    /// Opened to share writing and deleting, so that a writer may
+    /// replace the file by rename while it is read here, Windows
+    /// included.
+    /// </remarks>
     public static string[]? TryRead(string path)
     {
         try
         {
-            return File.ReadAllLines(path);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+
+            var lines = new List<string>();
+
+            while (reader.ReadLine() is { } line)
+            {
+                lines.Add(line);
+            }
+
+            return lines.ToArray();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
