@@ -10,6 +10,9 @@
     <PublishAot>true</PublishAot>
     <!-- SystemConfiguration and CoreFoundation are called through LibraryImport. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The heap is a few megabytes and listen idles for days: a full
+         collection is quick, and needs no background GC thread. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
