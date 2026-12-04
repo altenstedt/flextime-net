@@ -98,6 +98,15 @@ public class UserInputMonitor(
 
     private int networkGeneration;
 
+    // The event is what makes a change take effect within seconds; the
+    // recorder's own timer only covers an event that never comes, after
+    // sleep for instance.  Subscribed only while location is on: the
+    // subscription has a thread of its own (".NET Network Address
+    // Change" on macOS), for events nothing reads with location off.
+    private NetworkAddressChangedEventHandler? addressChanged;
+    private NetworkAvailabilityChangedEventHandler? availabilityChanged;
+    private bool watchingNetwork;
+
     // Whether measuring is paused.  Changes only in Begin and the Run
     // loop; read by session events, which are dropped while paused.
     private readonly PauseGate pauseGate = new();
@@ -110,11 +119,7 @@ public class UserInputMonitor(
         {
             placeRecorder.Initialize(clearedAt => PlaceFiles.Last(Constants.MeasurementsFolder, clearedAt));
 
-            // The event is what makes a change take effect within
-            // seconds; the recorder's own timer only covers an event
-            // that never comes, after sleep for instance.
-            NetworkChange.NetworkAddressChanged += (_, _) => _ = OnNetworkChanged();
-            NetworkChange.NetworkAvailabilityChanged += (_, _) => _ = OnNetworkChanged();
+            WatchNetwork(placeRecorder.On);
         }
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
@@ -790,6 +795,41 @@ public class UserInputMonitor(
         return zone;
     }
 
+    // Follows location turned on or off, which the recorder reads every
+    // tick.  Called from Initialize and under the measurement lock.
+    private void WatchNetwork(bool on)
+    {
+        if (on == watchingNetwork)
+        {
+            return;
+        }
+
+        addressChanged ??= (_, _) => _ = OnNetworkChanged();
+        availabilityChanged ??= (_, _) => _ = OnNetworkChanged();
+
+        // Set first: a subscription that fails is not tried every minute,
+        // and the recorder's timer still reads the network.
+        watchingNetwork = on;
+
+        try
+        {
+            if (on)
+            {
+                NetworkChange.NetworkAddressChanged += addressChanged;
+                NetworkChange.NetworkAvailabilityChanged += availabilityChanged;
+            }
+            else
+            {
+                NetworkChange.NetworkAddressChanged -= addressChanged;
+                NetworkChange.NetworkAvailabilityChanged -= availabilityChanged;
+            }
+        }
+        catch (NetworkInformationException exception)
+        {
+            logger.LogWarning("Could not {Action} network changes: {Message}", on ? "watch" : "stop watching", exception.Message);
+        }
+    }
+
     // Never lets a failure to read the network stop a measurement.
     private async Task<bool> TickPlaces(bool wake, bool hold)
     {
@@ -801,6 +841,8 @@ public class UserInputMonitor(
         try
         {
             var update = await placeRecorder.Tick(wake, hold);
+
+            WatchNetwork(placeRecorder.On);
 
             if (update.ClearedAt is { } clearedAt)
             {

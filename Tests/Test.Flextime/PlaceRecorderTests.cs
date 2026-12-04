@@ -165,6 +165,23 @@ public class PlaceRecorderTests
     }
 
     [Fact]
+    public async Task On_follows_the_setting_read_at_each_tick()
+    {
+        var (recorder, source, clock) = Create(settings: new PlaceSettings(false, 0));
+
+        Assert.False(recorder.On);
+
+        source.Settings = new PlaceSettings(true, 0);
+        await recorder.Tick(wake: false);
+        Assert.True(recorder.On);
+
+        clock.Now = Start.AddMinutes(1);
+        source.Settings = new PlaceSettings(false, 0);
+        await recorder.Tick(wake: false, hold: true);
+        Assert.False(recorder.On);
+    }
+
+    [Fact]
     public async Task A_held_tick_leaves_the_network_unread_and_the_next_reads_it_like_a_wake()
     {
         var (recorder, source, clock) = Create();

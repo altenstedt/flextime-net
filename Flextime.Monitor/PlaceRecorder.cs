@@ -79,6 +79,9 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
 
     public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.UtcNow;
 
+    /// <summary>Whether location was on at the last <see cref="Initialize"/> or <see cref="Tick"/>.</summary>
+    public bool On { get; private set; }
+
     public Func<TimeSpan, Task> Delay { get; init; } = delay => Task.Delay(delay);
 
     /// <summary>The change points to write into the current file.</summary>
@@ -92,7 +95,10 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
     /// <param name="lastOnDisk">The latest change point on disk at or after the given clear time.</param>
     public void Initialize(Func<uint, Place?> lastOnDisk)
     {
-        clearedAt = source.ReadSettings().ClearedAt;
+        var settings = source.ReadSettings();
+
+        clearedAt = settings.ClearedAt;
+        On = settings.On;
 
         var last = lastOnDisk(clearedAt);
 
@@ -131,6 +137,8 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
     public async Task<PlaceUpdate> Tick(bool wake, bool hold = false)
     {
         var settings = source.ReadSettings();
+
+        On = settings.On;
 
         uint? cleared = null;
 
