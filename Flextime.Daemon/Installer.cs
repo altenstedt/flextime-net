@@ -647,8 +647,12 @@ public class Installer(DeviceCode deviceCode)
                 return (1, $"Failed to start {fileName}.");
             }
 
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
+            // Disposing the process leaves streams it has handed out open.
+            using var standardOutput = process.StandardOutput;
+            using var standardError = process.StandardError;
+
+            var output = standardOutput.ReadToEndAsync();
+            var error = standardError.ReadToEndAsync();
 
             await Task.WhenAll(output, error, process.WaitForExitAsync());
 

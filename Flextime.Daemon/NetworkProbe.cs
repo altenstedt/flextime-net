@@ -591,8 +591,15 @@ public static partial class NetworkProbe
                 return null;
             }
 
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
+            // Closed here, timed out or not: once they are read from,
+            // disposing the process leaves them open, and only the
+            // finalizer closed them.  Listen runs this every minute and
+            // rarely collects, so it held pipe after pipe.
+            using var standardOutput = process.StandardOutput;
+            using var standardError = process.StandardError;
+
+            var output = standardOutput.ReadToEndAsync();
+            var error = standardError.ReadToEndAsync();
 
             try
             {
