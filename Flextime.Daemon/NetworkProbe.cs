@@ -48,10 +48,10 @@ public sealed record Router(
     public string? Hint => PlaceHints.IsHint(Domain) ? Domain : null;
 
     /// <summary>Who made the router, from its hardware address; null when unknown.</summary>
-    public string? Maker => Mac == null ? null : RouterMakers.Find(Mac)?.Name;
+    public string? Maker => Mac == null ? null : (RouterMakers.Find(Mac) ?? RouterMakers.FindDerived(Mac))?.Name;
 
-    /// <summary>The address is random, so it names no maker.</summary>
-    public bool RandomAddress => Mac != null && RouterMakers.Find(Mac) == null && RouterMakers.IsRandom(Mac);
+    /// <summary>The address was set locally (U/L bit) and names no maker, often a random one.</summary>
+    public bool RandomAddress => Mac != null && Maker == null && RouterMakers.IsLocal(Mac);
 
     /// <summary>The Router maker line of location and network; null without an address.</summary>
     [JsonIgnore]

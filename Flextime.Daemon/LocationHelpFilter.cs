@@ -19,7 +19,11 @@ public static class LocationHelp
         Network        The network's DNS domain, if it has one. Metered network
                        means the system marks it so, usually a phone's hotspot.
         Router maker   Who made the router, read from the first half of its
-                       hardware address. Only shown here, never sent.
+                       hardware address, the OUI. With U/L bit 1 the address
+                       is locally administered and the OUI is looked up with
+                       the bit read as 0, for network makers only. With I/G
+                       bit 1 it is a group address, which names no maker.
+                       Only shown here, never sent.
         Route          How internet traffic leaves this computer. It never
                        changes the place.
         VPN            VPN connections the system lists as up. A VPN it does not

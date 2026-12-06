@@ -15,7 +15,12 @@ public class RouterMakersTests
     [InlineData("08:00:27:12:34:56", "VirtualBox, a virtual machine's network")]
     [InlineData("52:54:00:12:34:56", "QEMU, a virtual machine's network")]
     [InlineData("00:15:5d:12:34:56", "Hyper-V, a virtual machine's network")]
-    [InlineData("da:21:f9:12:34:56", "Unknown, the router uses a random address")]
+    [InlineData("da:21:f9:12:34:56", "Unknown, U/L bit 1 (locally administered)")]
+    [InlineData("6e:63:f8:12:34:56", "Ubiquiti, with U/L bit 1 (locally administered) read as 0")]
+    [InlineData("d2:21:f9:12:34:56", "Ubiquiti, with U/L bit 1 (locally administered) read as 0")]
+    [InlineData("02:03:93:12:34:56", "Unknown, U/L bit 1 (locally administered)")]
+    [InlineData("6d:63:f8:12:34:56", "Unknown, I/G bit 1 (group address)")]
+    [InlineData("01:00:5e:12:34:56", "Unknown, I/G bit 1 (group address)")]
     [InlineData("00:00:00:12:34:56", "Unknown")]
     [InlineData("70:66:b9:12:34:56", "Huawei, often a phone's hotspot that travels with you")]
     [InlineData("e0:06:30:12:34:56", "Huawei")]
@@ -51,6 +56,22 @@ public class RouterMakersTests
 
         Assert.Null(router.Maker);
         Assert.True(router.RandomAddress);
+    }
+
+    [Fact]
+    public void A_derived_address_names_the_network_maker()
+    {
+        var router = new Router("192.168.1.1", "en0", null, "6e:63:f8:12:34:56");
+
+        Assert.Equal("Ubiquiti", router.Maker);
+        Assert.False(router.RandomAddress);
+    }
+
+    [Fact]
+    public void A_derived_address_never_names_a_phone_maker()
+    {
+        Assert.Null(RouterMakers.FindDerived("02:03:93:12:34:56"));
+        Assert.Null(new Router("172.20.10.1", "en0", null, "02:03:93:12:34:56").Maker);
     }
 
     [Fact]
