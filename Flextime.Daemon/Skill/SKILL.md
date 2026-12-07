@@ -41,7 +41,7 @@ Without `--json`, data prints a table for people; parse only the JSON.
 
 ```json
 {
-  "computers": [{ "id": "f204899922822897", "name": "Work laptop" }],
+  "computers": [{ "id": "0123456789abcdef", "name": "Work laptop" }],
   "days": [{
     "date": "2026-11-20",
     "zone": "Europe/Stockholm",
