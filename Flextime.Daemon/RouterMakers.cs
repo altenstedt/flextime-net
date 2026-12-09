@@ -122,7 +122,7 @@ public static partial class RouterMakers
 
         if (FindDerived(mac) is { } derived)
         {
-            return $"{derived.Name}, with U/L bit 1 (locally administered) read as 0";
+            return $"{derived.Name}, with U/L bit 1 (locally administered)";
         }
 
         return IsLocal(mac) ? "Unknown, U/L bit 1 (locally administered)" : "Unknown";
