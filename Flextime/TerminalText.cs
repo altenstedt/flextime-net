@@ -12,8 +12,11 @@ public static class TerminalText
 {
     /// <summary>
     /// Drops C0 and C1 control characters except newline and tab, DEL,
-    /// and the bidi overrides and isolates that can make text read in an
-    /// order other than the one it is in.  Null reads as empty.
+    /// the bidi overrides, isolates and marks that can make text read in
+    /// an order other than the one it is in, the line and paragraph
+    /// separators some terminals break on, and the invisible zero-width
+    /// space and byte order mark.  The zero-width joiners stay: emoji and
+    /// some scripts need them.  Null reads as empty.
     /// </summary>
     public static string Clean(string? text)
     {
@@ -45,8 +48,12 @@ public static class TerminalText
         '\n' or '\t' => false,
         < ' ' => true,
         >= '\u007f' and <= '\u009f' => true,
+        '\u061c' => true,
+        '\u200b' or '\u200e' or '\u200f' => true,
+        '\u2028' or '\u2029' => true,
         >= '\u202a' and <= '\u202e' => true,
         >= '\u2066' and <= '\u2069' => true,
+        '\ufeff' => true,
         _ => false,
     };
 }

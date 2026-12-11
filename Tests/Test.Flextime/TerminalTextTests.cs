@@ -46,4 +46,21 @@ public class TerminalTextTests
     {
         Assert.Equal(expected, TerminalText.Clean(text));
     }
+
+    [Theory]
+    [InlineData("a\u200eb\u200fc\u061cd", "abcd")]
+    [InlineData("line\u2028para\u2029end", "lineparaend")]
+    [InlineData("\ufeffzero\u200bwidth", "zerowidth")]
+    public void DropsMarksSeparatorsAndInvisibles(string text, string expected)
+    {
+        Assert.Equal(expected, TerminalText.Clean(text));
+    }
+
+    [Fact]
+    public void KeepsZeroWidthJoiners()
+    {
+        const string text = "dev \U0001F469\u200d\U0001F4BB mi\u200cx";
+
+        Assert.Same(text, TerminalText.Clean(text));
+    }
 }
