@@ -253,10 +253,10 @@ public class PrintInfoTests
     }
 
     [Fact]
-    public void The_server_hash_is_as_short_as_the_client_hash()
+    public void A_version_is_shown_without_its_hash()
     {
-        Assert.Equal("7.18.5+12ae77c", PrintInfo.ShortVersion("7.18.5+12ae77c3c3aa3c263535a451dcbb684b1e35cf2e"));
-        Assert.Equal("7.22.5+e1b7b15", PrintInfo.ShortVersion("7.22.5+e1b7b15"));
+        Assert.Equal("7.18.5", PrintInfo.ShortVersion("7.18.5+12ae77c3c3aa3c263535a451dcbb684b1e35cf2e"));
+        Assert.Equal("7.22.5", PrintInfo.ShortVersion("7.22.5+e1b7b15"));
         Assert.Equal("7.18.5", PrintInfo.ShortVersion("7.18.5"));
     }
 

@@ -119,7 +119,7 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
             lines.Add(Row("Computer id", new(null, computer.Id ?? "", Tone.Plain)));
             lines.Add(Row("Time zone", new(null, TimeZoneStatus(PrintTimeZone(), zone, listen.Zone), Tone.Plain)));
             lines.Add(Row("Local data", new(null, LocalDataStatus(localData), Tone.Plain)));
-            lines.Add(Row("Client version", new(null, version ?? "Unknown", Tone.Plain)));
+            lines.Add(Row("Client version", new(null, version is null ? "Unknown" : ShortVersion(version), Tone.Plain)));
             lines.Add(Row("Server version", state.SignIn is null
                 ? waiting
                 : state.ServerVersion is { } serverVersion
@@ -410,9 +410,10 @@ public class PrintInfo(IHttpClientFactory httpClientFactory, DeviceCode deviceCo
         _ => value,
     };
 
-    // The git hash is cut to the length the client's own version has.
-    public static string ShortVersion(string version) =>
-        version.Split('+') is [var number, { Length: > 7 } hash] ? $"{number}+{hash[..7]}" : version;
+    // The number alone, without the git hash: the server no longer
+    // sends one, and a hash on one side only looks odd.  The JSON and
+    // the logs keep the client's hash.
+    public static string ShortVersion(string version) => version.Split('+')[0];
 
     // Under the home folder, as ~/...; not on Windows, where cmd does
     // not know ~.
