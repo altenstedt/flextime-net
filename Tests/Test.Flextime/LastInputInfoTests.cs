@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Flextime.Monitor;
 
 namespace Test.Flextime;
@@ -20,4 +21,24 @@ public class LastInputInfoTests
     {
         Assert.Equal(expected, LastInputInfo.Elapsed(tickCount, lastInput));
     }
+
+    // A tick count that leaves sleep out, like Environment.TickCount on
+    // .NET 11, read idle as longer than the computer had been up once it
+    // had slept.  Only a computer that has slept shows it.
+    [Fact]
+    public void Idle_is_never_longer_than_the_uptime()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "GetLastInputInfo is Windows only.");
+
+        var idle = LastInputInfo.GetIdleTimeSinceLastInputInMilliSeconds();
+
+        Assert.SkipWhen(idle == null, "No input to read in this session.");
+
+        Assert.InRange(idle!.Value, 0ul, GetTickCount64());
+    }
+
+    // Counts sleep, as GetTickCount does; Environment.TickCount64 does
+    // not on .NET 11.
+    [DllImport("Kernel32.dll")]
+    private static extern ulong GetTickCount64();
 }

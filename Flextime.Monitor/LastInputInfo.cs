@@ -27,7 +27,9 @@ public static class LastInputInfo {
     /// Milliseconds from <paramref name="lastInput"/> to
     /// <paramref name="tickCount"/>.  Both are the same 32-bit tick
     /// counter, which wraps after 49.7 days; unsigned wrap-around
-    /// subtraction is right across it.
+    /// subtraction is right across it.  It cannot tell an idle of 49.7
+    /// days or more, sleep included, from a short one: dwTime has only
+    /// 32 bits.
     /// </summary>
     public static uint Elapsed(uint tickCount, uint lastInput) => unchecked(tickCount - lastInput);
 
