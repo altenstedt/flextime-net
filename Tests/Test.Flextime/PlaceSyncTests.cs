@@ -295,8 +295,7 @@ public class PlaceSyncTests : IDisposable
 
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable)]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task A_failed_places_upload_does_not_stop_the_activity(HttpStatusCode status)
     {
         Location.SetOn(true, Path.Combine(folder, "location.txt"));
@@ -517,6 +516,110 @@ public class PlaceSyncTests : IDisposable
         await CreateSync(api).SyncAndLog(NullLogger.Instance);
 
         Assert.Equal(2, api.Requests.Count(request => request.Uri.EndsWith("/places?api-version=1.5")));
+    }
+
+    // A row the server would overfill, say: the days after it are still
+    // sent, and the refused one is named.
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task A_refused_day_does_not_hold_back_the_days_after_it(HttpStatusCode status)
+    {
+        Location.SetOn(true, Path.Combine(folder, "location.txt"));
+
+        const uint nextDay = Morning + 86_400;
+
+        WriteFile(FileName(Morning), [Morning], (Morning, 0x95313127c39c, 0));
+        WriteFile(FileName(nextDay), [nextDay], (nextDay, 0x95313127c39c, 0));
+
+        var places = 0;
+
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Get
+                ? Json(EmptySummary)
+                : request.RequestUri!.AbsolutePath.EndsWith("/places") && places++ == 0
+                    ? new HttpResponseMessage(status) { Content = new StringContent("Row would hold 3600 > 3000") }
+                    : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        var lines = new List<string>();
+
+        await CreateSync(api).SyncAndLog(new ListLogger(lines));
+
+        Assert.Equal(2, places);
+        Assert.Contains(lines, line => line.StartsWith($"2025-10-12 Europe/Stockholm: places refused ({(int)status}: Row would hold 3600 > 3000)", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("2025-10-13 Europe/Stockholm: 1 place change [synced]", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.StartsWith("Places not synced", StringComparison.Ordinal));
+    }
+
+    // As with the activity: a refused day is not sent again every minute,
+    // only once it changes here, or on the next pass over every day.
+    [Fact]
+    public async Task A_refused_day_is_sent_again_only_when_it_changes()
+    {
+        Location.SetOn(true, Path.Combine(folder, "location.txt"));
+
+        var recent = (uint)DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeSeconds();
+
+        WriteFile(FileName(recent), [recent], (recent, 0x95313127c39c, 0));
+
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Get
+                ? Json(EmptySummary)
+                : request.RequestUri!.AbsolutePath.EndsWith("/places")
+                    ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        var sync = CreateSync(api);
+        var placesUploads = () => Calls(api).Count(call => call.Item2.EndsWith("/places?api-version=1.5"));
+
+        await sync.SyncAndLog(NullLogger.Instance);
+
+        Assert.Equal(1, placesUploads());
+
+        // The next pass, over the window, leaves it alone.
+        api.Requests.Clear();
+        await sync.SyncAndLog(NullLogger.Instance);
+
+        Assert.StartsWith($"/{ComputerId}/summary?api-version=1.5&since=", api.Requests[0].Uri);
+        Assert.Equal(0, placesUploads());
+
+        // A new change point here sends it again.
+        WriteFile(FileName(recent + 60), [recent + 60], (recent + 60, 0xa1b2c3d4e5f6, 0));
+
+        api.Requests.Clear();
+        await sync.SyncAndLog(NullLogger.Instance);
+
+        Assert.Equal(1, placesUploads());
+    }
+
+    // Every day would get the same answer: the rest are not sent.
+    [Fact]
+    public async Task A_refused_computer_ends_the_places()
+    {
+        Location.SetOn(true, Path.Combine(folder, "location.txt"));
+
+        WriteFile(FileName(Morning), [Morning], (Morning, 0x95313127c39c, 0));
+        WriteFile(FileName(Morning + 86_400), [Morning + 86_400], (Morning + 86_400, 0x95313127c39c, 0));
+
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Get
+                ? Json(EmptySummary)
+                : request.RequestUri!.AbsolutePath.EndsWith("/places")
+                    ? new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                    : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        var lines = new List<string>();
+
+        await CreateSync(api).SyncAndLog(new ListLogger(lines));
+
+        Assert.Single(Calls(api), call => call.Item2.EndsWith("/places?api-version=1.5"));
+        Assert.Contains(lines, line => line.StartsWith("Places not synced: the server refused this computer (422)", StringComparison.Ordinal));
     }
 
     [Fact]

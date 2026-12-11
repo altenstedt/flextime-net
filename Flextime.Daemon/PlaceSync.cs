@@ -12,8 +12,22 @@ namespace Flextime.Daemon;
 /// 1.5, Key Vault unable to key a router, no network — is reported and
 /// tried again next sync.
 /// </summary>
-public sealed class PlaceSync(HttpClient httpClient, string computerId, string folder, string markerPath, bool listenRunning)
+/// <param name="refusedDays">
+/// The days the server refused, with the watermark each was refused at;
+/// kept by the caller across the passes of a recurring sync, as for the
+/// activity.
+/// </param>
+public sealed class PlaceSync(
+    HttpClient httpClient,
+    string computerId,
+    string folder,
+    string markerPath,
+    bool listenRunning,
+    IDictionary<(DateOnly Date, string Zone), (int Count, long Last, long Sum)>? refusedDays = null)
 {
+    private readonly IDictionary<(DateOnly Date, string Zone), (int Count, long Last, long Sum)> refusedDays =
+        refusedDays ?? new Dictionary<(DateOnly Date, string Zone), (int Count, long Last, long Sum)>();
+
     /// <summary>The most change points the API takes in one request.</summary>
     public const int MaxItems = 1000;
 
@@ -139,6 +153,19 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
                     continue;
                 }
 
+                // Refused before with this very data: the server would say
+                // the same again.  A pass over every day asks once more,
+                // in case what made it refuse has changed.
+                var watermark = (count, last, sum);
+
+                if (since is not null && refusedDays.TryGetValue(group.Key, out var before) && before == watermark)
+                {
+                    continue;
+                }
+
+                string? refusal = null;
+                var computerWide = false;
+
                 foreach (var chunk in points.Chunk(MaxItems))
                 {
                     var payload = new PlacesDataContract(
@@ -152,13 +179,47 @@ public sealed class PlaceSync(HttpClient httpClient, string computerId, string f
                                 item.Router != 0 && PlaceHints.IsHint(item.Hint) ? item.Hint : null))
                             .ToArray());
 
-                    var response = await httpClient.PatchAsJsonAsync(
+                    using var response = await httpClient.PatchAsJsonAsync(
                         $"/{Uri.EscapeDataString(computerId)}/places?api-version=1.5",
                         payload,
                         PlacesSourceGenerationContext.Default.PlacesDataContract);
 
+                    // A day the server refuses, like a row it would
+                    // overfill, is skipped and the pass goes on to the
+                    // next: one day must not hold back every day after
+                    // it.  Everything else is tried again next sync.
+                    if (Sync.IsRefusal(response.StatusCode))
+                    {
+                        var reason = Sync.Reason(await response.Content.ReadAsStringAsync());
+
+                        refusal = reason == null
+                            ? $"{(int)response.StatusCode}"
+                            : $"{(int)response.StatusCode}: {reason}";
+                        computerWide = Sync.IsComputerRefusal(response.StatusCode);
+
+                        break;
+                    }
+
                     response.EnsureSuccessStatusCode();
                 }
+
+                if (refusal != null)
+                {
+                    refusedDays[group.Key] = watermark;
+
+                    if (computerWide)
+                    {
+                        note($"Places not synced: the server refused this computer ({refusal}).", true);
+
+                        return;
+                    }
+
+                    note($"{group.Key.Date:yyyy-MM-dd} {group.Key.Zone}: places refused ({refusal}), sent again when they change", true);
+
+                    continue;
+                }
+
+                refusedDays.Remove(group.Key);
 
                 note(count == 1
                     ? $"{group.Key.Date:yyyy-MM-dd} {group.Key.Zone}: 1 place change [synced]"

@@ -30,6 +30,9 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
     // once its data changes here, or on the next pass over every day.
     private readonly Dictionary<(DateOnly Date, string Zone), (int Count, long Last, long Sum)> refusedDays = new();
 
+    // The same for places.
+    private readonly Dictionary<(DateOnly Date, string Zone), (int Count, long Last, long Sum)> refusedPlaceDays = new();
+
     // A day this old cannot change on this machine any more, so a pass
     // that only wants to notice new local data needs no more than this.
     private const int WindowDays = 7;
@@ -686,7 +689,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
             // happens to the places.  Not for a computer the server
             // refused: places would be stored for a computer it does not
             // keep.
-            await new PlaceSync(httpClient, computer.Id!, Folder, LocationClearPath, ListenRunning())
+            await new PlaceSync(httpClient, computer.Id!, Folder, LocationClearPath, ListenRunning(), refusedPlaceDays)
                 .Run(remoteSummary?.PlacesClearedAt, remoteByKey, since, note, files);
         }
 
