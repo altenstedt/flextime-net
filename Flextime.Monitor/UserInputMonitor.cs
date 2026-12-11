@@ -41,6 +41,9 @@ public class UserInputMonitor(
     // The last unknown zone warned about.
     private string? unknownZone;
 
+    // The router in effect when the computer took up its current zone.
+    private ulong? zoneRouter;
+
     // The zone last handed to ZoneChanged.  Null at start, so the first
     // file publishes its zone too, whatever listen wrote before it.
     private string? publishedZone;
@@ -982,7 +985,18 @@ public class UserInputMonitor(
 
         if (zoneChanged)
         {
-            logger.LogInformation("Time zone changed from {Old} to {New}.", lastZone, zone);
+            // Travel comes with a new network.  On the network the old
+            // zone began on, the change came from the computer's own
+            // settings, or from something nearby moving its automatic
+            // zone, so it is called out.  Followed all the same.
+            if (zoneRouter != null && placeRecorder?.Router == zoneRouter)
+            {
+                logger.LogWarning("Time zone changed from {Old} to {New} on the network the old zone began on.", lastZone, zone);
+            }
+            else
+            {
+                logger.LogInformation("Time zone changed from {Old} to {New}.", lastZone, zone);
+            }
 
             // The next file begins in it.
             PublishZone(zone);
@@ -1018,6 +1032,12 @@ public class UserInputMonitor(
 
             lastPath = path;
             lastFlush = DateTimeOffset.Now;
+
+            if (zone != lastZone)
+            {
+                zoneRouter = placeRecorder?.Router;
+            }
+
             lastZone = zone;
 
             // A zone change found as a new file begins, after a rotation

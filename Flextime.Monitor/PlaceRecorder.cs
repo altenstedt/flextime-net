@@ -87,6 +87,9 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
     /// <summary>The change points to write into the current file.</summary>
     public IReadOnlyList<Place> Places => places;
 
+    /// <summary>The router in effect, or null when there is none or location is off.</summary>
+    public ulong? Router => current is { Router: not 0 } place && !IsOff(place) ? place.Router : null;
+
     /// <summary>
     /// Starts from what is on disk: the latest change point listen wrote
     /// before it stopped, so a restart neither repeats an unchanged
