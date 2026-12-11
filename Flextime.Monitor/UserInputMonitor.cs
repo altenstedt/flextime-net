@@ -989,7 +989,7 @@ public class UserInputMonitor(
             // zone began on, the change came from the computer's own
             // settings, or from something nearby moving its automatic
             // zone, so it is called out.  Followed all the same.
-            if (zoneRouter != null && placeRecorder?.Router == zoneRouter)
+            if (zoneRouter != null && placeRecorder?.FixedRouter == zoneRouter)
             {
                 logger.LogWarning("Time zone changed from {Old} to {New} on the network the old zone began on.", lastZone, zone);
             }
@@ -1035,7 +1035,7 @@ public class UserInputMonitor(
 
             if (zone != lastZone)
             {
-                zoneRouter = placeRecorder?.Router;
+                zoneRouter = placeRecorder?.FixedRouter;
             }
 
             lastZone = zone;

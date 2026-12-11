@@ -87,8 +87,14 @@ public sealed class PlaceRecorder(IPlaceSource source, ILogger logger)
     /// <summary>The change points to write into the current file.</summary>
     public IReadOnlyList<Place> Places => places;
 
-    /// <summary>The router in effect, or null when there is none or location is off.</summary>
-    public ulong? Router => current is { Router: not 0 } place && !IsOff(place) ? place.Router : null;
+    /// <summary>
+    /// The router in effect where it stays put: null when there is none,
+    /// location is off, or the network is metered, like a phone's hotspot
+    /// that travels with the computer.
+    /// </summary>
+    public ulong? FixedRouter => current is { Router: not 0 } place && !IsOff(place) && (place.Flags & PlaceFlags.Metered) == 0
+        ? place.Router
+        : null;
 
     /// <summary>
     /// Starts from what is on disk: the latest change point listen wrote
