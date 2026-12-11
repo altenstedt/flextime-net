@@ -596,6 +596,38 @@ public class PlaceSyncTests : IDisposable
         Assert.Equal(1, placesUploads());
     }
 
+    // The installed sync runs once a minute, each a process of its own:
+    // a refused day leaves the pass complete, as a refused activity day
+    // does, so the next minutes are skipped until something changes.
+    [Fact]
+    public async Task A_refused_day_leaves_a_scheduled_pass_complete()
+    {
+        Location.SetOn(true, Path.Combine(folder, "location.txt"));
+
+        var recent = (uint)DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeSeconds();
+
+        WriteFile(FileName(recent), [recent], (recent, 0x95313127c39c, 0));
+
+        var api = new FakeApi
+        {
+            Respond = request => request.Method == HttpMethod.Get
+                ? Json(EmptySummary)
+                : request.RequestUri!.AbsolutePath.EndsWith("/places")
+                    ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    : new HttpResponseMessage(HttpStatusCode.NoContent),
+        };
+
+        await CreateSync(api).SyncAndPrint(skipUnchanged: true);
+
+        Assert.Contains(Calls(api), call => call.Item2.EndsWith("/places?api-version=1.5"));
+
+        api.Requests.Clear();
+
+        await CreateSync(api).SyncAndPrint(skipUnchanged: true);
+
+        Assert.Empty(api.Requests);
+    }
+
     // Every day would get the same answer: the rest are not sent.
     [Fact]
     public async Task A_refused_computer_ends_the_places()

@@ -39,13 +39,21 @@ public sealed class PlaceSync(
     /// <param name="since">First day to compare; null compares every day.</param>
     /// <param name="note">Reports a line; true for a warning.</param>
     /// <param name="files">The window's files, when the pass has listed them already.</param>
+    /// <param name="refused">
+    /// Reports a day the server refused: a warning, but one that leaves
+    /// the pass complete, as a refused activity day does, since the
+    /// server would say the same again.  Without it, a warning note.
+    /// </param>
     public async Task Run(
         long? placesClearedAt,
         IReadOnlyDictionary<(DateOnly Date, string Zone), SummaryItemDataContract> remote,
         DateOnly? since,
         Action<string, bool> note,
-        IReadOnlyList<string>? files = null)
+        IReadOnlyList<string>? files = null,
+        Action<string>? refused = null)
     {
+        refused ??= line => note(line, true);
+
         try
         {
             var marker = Location.ReadClear(markerPath);
@@ -143,6 +151,8 @@ public sealed class PlaceSync(
 
                 if (match != null && match.PlacesCount == count && match.PlacesLast == last && match.PlacesSum == sum)
                 {
+                    refusedDays.Remove(group.Key);
+
                     continue;
                 }
 
@@ -214,7 +224,7 @@ public sealed class PlaceSync(
                         return;
                     }
 
-                    note($"{group.Key.Date:yyyy-MM-dd} {group.Key.Zone}: places refused ({refusal}), sent again when they change", true);
+                    refused($"{group.Key.Date:yyyy-MM-dd} {group.Key.Zone}: places refused ({refusal}), sent again when they change");
 
                     continue;
                 }

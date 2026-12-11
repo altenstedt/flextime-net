@@ -690,7 +690,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
             // refused: places would be stored for a computer it does not
             // keep.
             await new PlaceSync(httpClient, computer.Id!, Folder, LocationClearPath, ListenRunning(), refusedPlaceDays)
-                .Run(remoteSummary?.PlacesClearedAt, remoteByKey, since, note, files);
+                .Run(remoteSummary?.PlacesClearedAt, remoteByKey, since, note, files, refused: line => outer(line, true));
         }
 
         if (upload && since is null)
