@@ -17,20 +17,26 @@ public static class LastInputInfo {
             return null;
         }
 
-        return Elapsed(Environment.TickCount, lastInputInfo.dwTime);
+        // dwTime is a GetTickCount value, which counts time asleep.  Not
+        // Environment.TickCount: on .NET 11 it leaves sleep out, so after
+        // days asleep every minute read as weeks idle.
+        return Elapsed(GetTickCount(), lastInputInfo.dwTime);
     }
 
     /// <summary>
     /// Milliseconds from <paramref name="lastInput"/> to
     /// <paramref name="tickCount"/>.  Both are the same 32-bit tick
-    /// counter, which wraps after 49.7 days (and turns negative as an int
-    /// after 24.9); unsigned wrap-around subtraction is right across both.
+    /// counter, which wraps after 49.7 days; unsigned wrap-around
+    /// subtraction is right across it.
     /// </summary>
-    public static uint Elapsed(int tickCount, uint lastInput) => unchecked((uint)tickCount - lastInput);
+    public static uint Elapsed(uint tickCount, uint lastInput) => unchecked(tickCount - lastInput);
 
     [DllImport("User32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    [DllImport("Kernel32.dll")]
+    private static extern uint GetTickCount();
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct LASTINPUTINFO
