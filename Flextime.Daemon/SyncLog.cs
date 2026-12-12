@@ -6,7 +6,8 @@ namespace Flextime.Daemon;
 /// <summary>
 /// Keeps the sync agent's log on macOS from growing for ever.  launchd
 /// opens StandardOutPath for each run and never rotates it; journald
-/// (Linux) does its own, and the Windows task keeps no log.  A run whose
+/// (Linux) does its own, and on Windows the launcher moves the log aside
+/// before it opens it.  A run whose
 /// output goes to the log moves it aside once it is over
 /// <see cref="Limit"/>, keeping one old file, and launchd opens a new one
 /// for the next run.

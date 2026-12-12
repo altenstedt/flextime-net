@@ -22,6 +22,7 @@ public class Installer(DeviceCode deviceCode)
     private const string ListenTask = "Flextime Listen";
     private const string SyncTask = "Flextime Sync";
     private const string WindowsLauncher = "flextimedw.exe";
+    private static string WindowsSyncLog => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Flextime", "Logs", "sync.log");
     private static readonly TimeSpan ListenRestart = TimeSpan.FromMinutes(1);
 
     // How long to wait for launchd to let go of a label, and how many
@@ -485,7 +486,10 @@ public class Installer(DeviceCode deviceCode)
         if (File.Exists(launcher))
         {
             listenCommand = [launcher, .. listenCommand];
-            syncCommand = [launcher, .. syncCommand];
+
+            // A log, as on macOS, and no terminal on either side, without
+            // which every scheduled sync asked the server.
+            syncCommand = [launcher, "--log", WindowsSyncLog, .. syncCommand];
         }
         else
         {

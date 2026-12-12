@@ -62,7 +62,11 @@ On macOS that is two launchd agents, `se.flextime.listen` and
 `flextime-listen.service` and `flextime-sync.timer`; on Windows two
 scheduled tasks, and there `--time-zone` is required.  The tasks run
 flextimed through `flextimedw.exe` next to it, which gives it no
-console window; without it each run shows one.  Sync repeats from the
+console window; without it each run shows one.  Sync logs to
+`%LOCALAPPDATA%\Flextime\Logs\sync.log`, moved to `sync.log.1` past
+1 MB, and like the agent on macOS ends early when nothing has changed;
+an older `flextimedw.exe` cannot start it, so upgrade both together.
+Sync repeats from the
 install on, not from the next logon, and the listen task is asked to
 start every minute too, which starts listen again within a minute if
 it crashed and does nothing while it runs.  A listen that fails at
