@@ -200,7 +200,23 @@ scheduled tasks run, `flextimedw.exe`, and put it next to
 dotnet publish Flextime.Launcher -c Release --use-current-runtime
 ```
 
-On Windows a running task holds both files, so to upgrade, rename the
+On Windows, a release can be installed, or an installation upgraded,
+with one command in PowerShell. It downloads the latest release's zip
+from GitHub, checks its SHA-256, puts `flextime.exe`, `flextimed.exe`
+and `flextimedw.exe` in `~\.local\bin` (added to your PATH) and runs
+`flextimed install`. An upgrade keeps the time zone, the sync interval
+and `--no-measure-on-sleep` that the tasks were installed with:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/altenstedt/flextime-net/main/tools/windows/install.ps1)))
+```
+
+Add `-Version 7.29.0` for a given release, or `-TimeZone <zone>` and
+`-Every <interval>` to change them. The programs are not signed. A
+release is made by pushing a tag `v<version>` that matches
+`Directory.Build.props`; CI builds the zip and runs it on every push.
+
+By hand: on Windows a running task holds both files, so to upgrade, rename the
 old ones aside (Windows allows that, not overwriting them), copy the new
 ones in, and run `flextimed install --time-zone <zone>` again: it ends
 the old listen, registers both tasks anew and starts them.  Delete the
