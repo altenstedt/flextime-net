@@ -14,11 +14,12 @@ public class NeighbourTableTests
 {
     private static readonly IPAddress Router = IPAddress.Parse("192.168.1.1");
 
-    private static NeighbourTable.Row Row(IPAddress address, byte[] mac, int state = NeighbourTable.Reachable, ushort family = NeighbourTable.AddressFamilyInet)
+    private static NeighbourTable.Row Row(IPAddress address, byte[] mac, int state = NeighbourTable.Reachable, ushort family = NeighbourTable.AddressFamilyInet, uint interfaceIndex = 0)
     {
         var row = new NeighbourTable.Row
         {
             Address = new NeighbourTable.SocketAddress { Family = family, Ipv4Address = BitConverter.ToUInt32(address.GetAddressBytes()) },
+            InterfaceIndex = interfaceIndex,
             PhysicalAddressLength = (uint)mac.Length,
             State = state,
         };
@@ -80,6 +81,32 @@ public class NeighbourTableTests
         Assert.Null(NeighbourTable.Pick([Row(Router, Mac, family: 23)], Router));
         Assert.Null(NeighbourTable.Pick([Row(Router, Mac[..4])], Router));
         Assert.Equal("6e:63:f8:07:93:b6", NeighbourTable.Pick([Row(IPAddress.Parse("10.0.0.1"), [1, 2, 3, 4, 5, 6]), Row(Router, Mac)], Router));
+    }
+
+    private static readonly byte[] OtherMac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+
+    [Fact]
+    public void The_row_on_the_probed_interface_is_taken_first()
+    {
+        // Two adapters, each with a router at 192.168.1.1: a docked
+        // laptop on Ethernet and Wi-Fi in two networks, say.
+        NeighbourTable.Row[] rows = [Row(Router, OtherMac, interfaceIndex: 7), Row(Router, Mac, interfaceIndex: 12)];
+
+        Assert.Equal("6e:63:f8:07:93:b6", NeighbourTable.Pick(rows, Router, 12));
+        Assert.Equal("02:11:22:33:44:55", NeighbourTable.Pick(rows, Router, 7));
+    }
+
+    [Fact]
+    public void Without_a_row_on_the_interface_the_first_row_is_taken()
+    {
+        NeighbourTable.Row[] rows = [Row(Router, OtherMac, interfaceIndex: 7), Row(Router, Mac, interfaceIndex: 12)];
+
+        // As arp -a did: no index, or one with no row for the router.
+        Assert.Equal("02:11:22:33:44:55", NeighbourTable.Pick(rows, Router));
+        Assert.Equal("02:11:22:33:44:55", NeighbourTable.Pick(rows, Router, 3));
+
+        // An unusable row on the interface does not hide a usable one elsewhere.
+        Assert.Equal("6e:63:f8:07:93:b6", NeighbourTable.Pick([Row(Router, OtherMac, NeighbourTable.Incomplete, interfaceIndex: 3), Row(Router, Mac, interfaceIndex: 12)], Router, 3));
     }
 
     [Fact]

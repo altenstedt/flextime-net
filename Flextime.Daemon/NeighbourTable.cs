@@ -22,10 +22,11 @@ public static class NeighbourTable
     /// The hardware address <c>arp -a <paramref name="address"/></c>
     /// would have given, formatted as <see cref="NetworkProbe.ParseMac"/>
     /// formats it; null when there is no usable entry or the table cannot
-    /// be read.
+    /// be read.  The row on <paramref name="interfaceIndex"/> first, when
+    /// given: two adapters can each have a router at the same address.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    public static string? Find(IPAddress address)
+    public static string? Find(IPAddress address, int? interfaceIndex = null)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork)
         {
@@ -47,7 +48,7 @@ public static class NeighbourTable
                 rows[i] = Marshal.PtrToStructure<Row>(table + TableRowsOffset + i * RowSize);
             }
 
-            return Pick(rows, address);
+            return Pick(rows, address, interfaceIndex);
         }
         finally
         {
@@ -59,10 +60,13 @@ public static class NeighbourTable
     /// The hardware address of <paramref name="address"/> among
     /// <paramref name="rows"/>: an IPv4 row for it in a state that holds a
     /// known address, six bytes long, neither all zeros nor broadcast.
+    /// The one on <paramref name="interfaceIndex"/> if there is one, else
+    /// the first, as <c>arp -a</c> printed it.
     /// </summary>
-    public static string? Pick(IEnumerable<Row> rows, IPAddress address)
+    public static string? Pick(IEnumerable<Row> rows, IPAddress address, int? interfaceIndex = null)
     {
         var wanted = BitConverter.ToUInt32(address.GetAddressBytes());
+        string? first = null;
 
         foreach (var row in rows)
         {
@@ -74,13 +78,20 @@ public static class NeighbourTable
                 continue;
             }
 
-            if (Format(row.PhysicalAddress[..6]) is { } mac)
+            if (Format(row.PhysicalAddress[..6]) is not { } mac)
+            {
+                continue;
+            }
+
+            if (interfaceIndex == null || row.InterfaceIndex == interfaceIndex)
             {
                 return mac;
             }
+
+            first ??= mac;
         }
 
-        return null;
+        return first;
     }
 
     /// <summary>

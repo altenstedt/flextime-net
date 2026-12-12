@@ -146,7 +146,7 @@ public static partial class NetworkProbe
                     continue;
                 }
 
-                var mac = await GatewayMac(address, nic.Name, serviceRouters);
+                var mac = await GatewayMac(address, nic.Name, InterfaceIndex(nic), serviceRouters);
 
                 var domain = domains != null ? domains.GetValueOrDefault(nic.Name) : SuffixDomain(nic, routes);
 
@@ -321,6 +321,25 @@ public static partial class NetworkProbe
         }
     }
 
+    // The IPv4 index Windows numbers the interface by, as its neighbour
+    // table does; null where there is none or it cannot be read.
+    private static int? InterfaceIndex(NetworkInterface nic)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            return nic.GetIPProperties().GetIPv4Properties()?.Index;
+        }
+        catch (NetworkInformationException)
+        {
+            return null;
+        }
+    }
+
     private static string Kind(NetworkInterfaceType type, bool tunnel) => type switch
     {
         NetworkInterfaceType.Wireless80211 => "Wi-Fi",
@@ -333,7 +352,7 @@ public static partial class NetworkProbe
     // The neighbour cache forgets an idle router after a minute or so.
     // When it has, one datagram to the router makes the system look its
     // hardware address up again; the router discards the datagram.
-    private static async Task<string?> GatewayMac(IPAddress address, string interfaceName, ServiceRouter[] serviceRouters)
+    private static async Task<string?> GatewayMac(IPAddress address, string interfaceName, int? interfaceIndex, ServiceRouter[] serviceRouters)
     {
         // macOS hides the neighbour cache from programs without the
         // Local Network permission, but configd records the router's
@@ -349,7 +368,7 @@ public static partial class NetworkProbe
             return known.Mac;
         }
 
-        var mac = await CachedMac(address);
+        var mac = await CachedMac(address, interfaceIndex);
 
         if (mac != null)
         {
@@ -369,7 +388,7 @@ public static partial class NetworkProbe
 
         await Task.Delay(TimeSpan.FromMilliseconds(300));
 
-        return await CachedMac(address);
+        return await CachedMac(address, interfaceIndex);
     }
 
     /// <summary>
@@ -525,7 +544,7 @@ public static partial class NetworkProbe
         return (routers, ParseServiceDomains(values), ParseMeteredInterfaces(values));
     }
 
-    private static async Task<string?> CachedMac(IPAddress address)
+    private static async Task<string?> CachedMac(IPAddress address, int? interfaceIndex)
     {
         if (OperatingSystem.IsLinux())
         {
@@ -562,7 +581,7 @@ public static partial class NetworkProbe
             // when the router had to be looked up again.
             try
             {
-                return NeighbourTable.Find(address);
+                return NeighbourTable.Find(address, interfaceIndex);
             }
             catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
             {
