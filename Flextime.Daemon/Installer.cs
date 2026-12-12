@@ -22,6 +22,7 @@ public class Installer(DeviceCode deviceCode)
     private const string ListenTask = "Flextime Listen";
     private const string SyncTask = "Flextime Sync";
     private const string WindowsLauncher = "flextimedw.exe";
+    private static readonly TimeSpan ListenRestart = TimeSpan.FromMinutes(1);
 
     // How long to wait for launchd to let go of a label, and how many
     // times to try taking it back.  See Bootout below for why.
@@ -493,7 +494,13 @@ public class Installer(DeviceCode deviceCode)
 
         foreach (var (name, xml) in new[]
                  {
-                     (ListenTask, ServiceFiles.WindowsTaskXml("Flextime listen", user, listenCommand, null, null)),
+                     // Task Scheduler restarts a task only when it fails to
+                     // start, never when it ends with an error, so a listen
+                     // that crashed stayed down until the next logon.  Asked
+                     // to start every minute, the task starts listen again
+                     // within a minute; while listen runs, IgnoreNew drops
+                     // the start, and a stopped listen's task is disabled.
+                     (ListenTask, ServiceFiles.WindowsTaskXml("Flextime listen", user, listenCommand, ListenRestart, null)),
                      (SyncTask, ServiceFiles.WindowsTaskXml("Flextime sync", user, syncCommand, every, TimeSpan.FromHours(1))),
                  })
         {
