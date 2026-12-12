@@ -1115,10 +1115,10 @@ public class UserInputMonitor(
         }
     }
 
-    // Another process holding the file open (a reader, on Windows) or a
-    // full disk must not end listen.  The caller changes nothing when
-    // this fails, so the measurements stay in memory and the next flush
-    // writes them.
+    // A reader holding the file open without sharing delete (a virus
+    // scanner, on Windows; readers here share it) or a full disk must not
+    // end listen.  The caller changes nothing when this fails, so the
+    // measurements stay in memory and the next flush writes them.
     private bool TryReplace(string path, string? directory, Measurements measurement)
     {
         try

@@ -111,7 +111,8 @@ public static class StateFiles
     /// it empty, and an empty location.txt reads as off.
     /// </summary>
     /// <remarks>
-    /// On Windows the rename fails while a reader holds the file without
+    /// On Windows the rename replaces the file while <see cref="TryRead"/>
+    /// has it open, but fails while a reader holds it without
     /// FileShare.Delete — an older version, a virus scanner — so it is
     /// tried a few times before giving up.  Windows reports that as
     /// either exception.

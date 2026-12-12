@@ -433,20 +433,29 @@ public class PauseTests : IDisposable
     [Fact]
     public void A_rewrite_replaces_a_link_rather_than_writing_through_it()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var target = Path.Combine(folder, "elsewhere.txt");
 
         File.WriteAllText(target, "keep");
-        File.CreateSymbolicLink(PausePath, target);
+        LinkOrSkip(PausePath, target);
 
         PauseFile.Write(PausePath, Now.AddHours(1), Now);
 
         Assert.Equal("keep", File.ReadAllText(target));
         Assert.True(new PauseReader(new PauseFileSource(PausePath)).Check(Now).IsPaused);
+    }
+
+    // Windows lets only an administrator, or anyone in Developer Mode,
+    // create a symbolic link.
+    private static void LinkOrSkip(string path, string target)
+    {
+        try
+        {
+            File.CreateSymbolicLink(path, target);
+        }
+        catch (IOException exception) when (OperatingSystem.IsWindows())
+        {
+            Assert.Skip($"Cannot create a symbolic link here: {exception.Message}");
+        }
     }
 
     [Fact]
@@ -460,15 +469,10 @@ public class PauseTests : IDisposable
     [Fact]
     public void A_link_to_a_valid_pause_measures()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var target = Path.Combine(folder, "elsewhere.txt");
 
         File.WriteAllText(target, Text(Now.AddHours(1), Now));
-        File.CreateSymbolicLink(PausePath, target);
+        LinkOrSkip(PausePath, target);
 
         Assert.Equal(PauseState.Invalid, new PauseReader(new PauseFileSource(PausePath)).Check(Now).State);
     }
@@ -558,9 +562,10 @@ public class PauseTests : IDisposable
 
         await writer;
 
-        // On Windows a read can lose to the rename and fail; that reads
-        // as no pause, which is the safe side.  Nowhere does a read see
-        // a half file and take it as a different pause.
+        // On Windows the rename goes through while the file is read, but
+        // now and then a read still loses to it and fails; that reads as
+        // no pause, which is the safe side.  Nowhere does a read see a
+        // half file and take it as a different pause.
         Assert.All(states, state => Assert.True(state is PauseState.Paused or PauseState.Invalid or PauseState.None));
 
         if (!OperatingSystem.IsWindows())
