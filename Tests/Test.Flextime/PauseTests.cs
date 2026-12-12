@@ -602,11 +602,12 @@ public class PauseTests : IDisposable
         Assert.Equal(1, source.Reads);
         Assert.Single(warnings);
 
-        // Once it comes back, the file is read again.
+        // Once it comes back, the file is read again.  Polled rather
+        // than a fixed wait: the read finishes on another thread, late on
+        // a busy CI runner.
         release.Set();
-        SpinWait.SpinUntil(() => false, 200);
 
-        Assert.True(reader.Check(Now).IsPaused);
+        Assert.True(SpinWait.SpinUntil(() => reader.Check(Now).IsPaused, TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
