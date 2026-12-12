@@ -1,12 +1,16 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Flextime.Launcher;
 
 /// <summary>
 /// Runs a console program without a console window, for the scheduled
-/// tasks on Windows: <c>flextimedw.exe &lt;program&gt; [arguments...]</c>.
+/// tasks on Windows: <c>flextimedw.exe [--log &lt;file&gt;] &lt;program&gt;
+/// [arguments...]</c>.  With <c>--log</c>, the program reads from NUL and
+/// writes its output and errors to the end of the file, as launchd has
+/// sync do on macOS; see <see cref="Log"/>.
 /// </summary>
 /// <remarks>
 /// A task that starts flextimed directly opens a window, in Windows
@@ -24,6 +28,8 @@ public static class Program
     private const int ErrorNotSupported = 50;
     private const int ErrorInvalidParameter = 87;
     private const uint PeekMessageNoRemove = 0;
+
+    public const string LogOption = "--log";
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Message
@@ -49,7 +55,15 @@ public static class Program
             return ErrorNotSupported;
         }
 
-        if (args.Length == 0)
+        string? log = null;
+
+        if (args is [LogOption, var path, ..])
+        {
+            log = path;
+            args = args[2..];
+        }
+
+        if (args.Length == 0 || args[0] == LogOption)
         {
             return ErrorInvalidParameter;
         }
@@ -74,6 +88,17 @@ public static class Program
             info.ArgumentList.Add(argument);
         }
 
+        // Without either, the program runs as it would without --log.
+        using var input = log == null ? null : Log.OpenInput();
+        using var output = log == null ? null : Log.OpenOutput(log);
+
+        if (input != null && output != null)
+        {
+            info.StandardInputHandle = input;
+            info.StandardOutputHandle = output;
+            info.StandardErrorHandle = output;
+        }
+
         try
         {
             using var process = Process.Start(info)!;
@@ -88,6 +113,71 @@ public static class Program
             return exception.NativeErrorCode;
         }
     }
+}
+
+/// <summary>
+/// The program's standard handles with <c>--log</c>: no terminal on
+/// either side, which is how flextimed tells a scheduled sync that may
+/// end early without asking the server, and its output kept, where the
+/// task otherwise keeps none.
+/// </summary>
+/// <remarks>
+/// The file is opened for appending only, so that every write goes to its
+/// end wherever the program thinks it is.  Over <see cref="Limit"/> it is
+/// first moved to <c>.1</c>, replacing the one before, as sync's log is
+/// on macOS; the task runs one sync at a time.
+/// </remarks>
+internal static class Log
+{
+    public const long Limit = 1024 * 1024;
+
+    private const uint FileAppendData = 0x0004;
+    private const uint Synchronize = 0x00100000;
+    private const uint FileShareAll = 0x7; // read, write and delete
+    private const uint OpenAlways = 4;
+    private const uint FileAttributeNormal = 0x80;
+
+    public static SafeFileHandle? OpenInput()
+    {
+        try
+        {
+            return File.OpenHandle("NUL", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static SafeFileHandle? OpenOutput(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+
+            if (new FileInfo(path) is { Exists: true, Length: > Limit })
+            {
+                File.Move(path, path + ".1", overwrite: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // The log stays as it is, or fails to open below.
+        }
+
+        var handle = CreateFile(path, FileAppendData | Synchronize, FileShareAll, IntPtr.Zero, OpenAlways, FileAttributeNormal, IntPtr.Zero);
+
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return handle;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
 }
 
 internal static class Job

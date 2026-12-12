@@ -85,6 +85,53 @@ public class LauncherTests : IDisposable
     }
 
     [Fact]
+    public void A_log_gets_output_and_errors_appended()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The launcher is for Windows.");
+
+        var log = Path.Combine(folder, "logs", "sync.log");
+
+        Assert.Equal(0, Run("--log", log, Cmd, "/c", "echo first& echo oops 1>&2"));
+        Assert.Equal(4, Run("--log", log, Cmd, "/c", "echo second& exit 4"));
+
+        Assert.Equal(["first", "oops ", "second"], File.ReadAllLines(log));
+    }
+
+    [Fact]
+    public void A_log_gives_the_program_no_input()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The launcher is for Windows.");
+
+        // findstr reads standard input to its end: at once from NUL, never
+        // from a console nobody types into.
+        Assert.Equal(1, Run("--log", Path.Combine(folder, "sync.log"), Path.Combine(Environment.SystemDirectory, "findstr.exe"), "x"));
+    }
+
+    [Fact]
+    public void A_log_over_the_limit_is_moved_aside_first()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The launcher is for Windows.");
+
+        var log = Path.Combine(folder, "sync.log");
+        File.WriteAllText(log + ".1", "older");
+        File.WriteAllText(log, new string('x', 1024 * 1024 + 1));
+
+        Assert.Equal(0, Run("--log", log, Cmd, "/c", "echo new"));
+
+        Assert.Equal(["new"], File.ReadAllLines(log));
+        Assert.Equal(1024 * 1024 + 1, new FileInfo(log + ".1").Length);
+    }
+
+    [Fact]
+    public void A_log_without_a_program_exits_with_invalid_parameter()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The launcher is for Windows.");
+
+        Assert.Equal(87, Run("--log", Path.Combine(folder, "sync.log")));
+        Assert.Equal(87, Run("--log"));
+    }
+
+    [Fact]
     public void Ending_the_launcher_ends_the_program_and_what_it_started()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The launcher is for Windows.");
