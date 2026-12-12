@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -35,8 +36,9 @@ public sealed record ConnectionService(string Name, string DisplayName, bool Ena
 // sends, which needs the user id and so a login.  Domain is the DNS
 // domain of the router's network, normalized and valid, or null; the
 // hint is that domain unless it is a router default like localdomain.
-// Metered is a network the system marks so, usually a phone's
-// hotspot.
+// Metered is a network the system marks so: on macOS and Linux usually
+// a phone's hotspot, which they guess; on Windows only one the user
+// set as metered, or that advertises a cost.
 public sealed record Router(
     string Address,
     string Interface,
@@ -150,7 +152,9 @@ public static partial class NetworkProbe
 
                 var domain = domains != null ? domains.GetValueOrDefault(nic.Name) : SuffixDomain(nic, routes);
 
-                routers.Add(new Router(address.ToString(), nic.Name, null, mac, domain, metered.Contains(nic.Name)));
+                var isMetered = OperatingSystem.IsWindows() ? MeteredOnWindows(address, nic.Name) : metered.Contains(nic.Name);
+
+                routers.Add(new Router(address.ToString(), nic.Name, null, mac, domain, isMetered));
             }
         }
 
@@ -491,6 +495,28 @@ public static partial class NetworkProbe
         }
 
         return metered;
+    }
+
+    private static readonly MeteredMemory WindowsMetered = new();
+
+    // Per router: the cost of the first hop to it.  Windows marks a
+    // network metered only when the user sets it or the network
+    // advertises a cost; a phone's hotspot is unrestricted otherwise.
+    [SupportedOSPlatform("windows")]
+    private static bool MeteredOnWindows(IPAddress router, string interfaceName)
+    {
+        bool? metered;
+
+        try
+        {
+            metered = NetworkCost.Read(router) is { } cost ? NetworkCost.IsMetered(cost) : null;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            metered = null;
+        }
+
+        return WindowsMetered.Update($"{interfaceName} {router}", metered);
     }
 
     // One call for every device: a call per router would add up to the

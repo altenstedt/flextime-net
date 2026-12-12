@@ -241,7 +241,10 @@ day by place.  It is off until you turn it on:
 place is written into the measurement files only when it changes, as a
 48-bit hash of your user id and the router's hardware address, with
 flags for a connected VPN, for traffic through a tunnel and for a
-metered network; sync sends both with each change point.  The API keys
+metered network; sync sends both with each change point.  Windows
+calls a network metered only when it is set so in Settings, or when it
+advertises a cost; unlike macOS and Linux, it does not recognize a
+phone's hotspot by itself.  The API keys
 that hash again before it stores anything.  The hash hides the router's address from anyone
 without your user id, but not from the server: it knows the id, and
 can try every address within the known vendor prefixes.  The first

@@ -17,7 +17,8 @@ public static class LocationHelp
                        Not named yet, or Not a place. A new place has no name
                        until the next sync has sent it.
         Network        The network's DNS domain, if it has one. Metered network
-                       means the system marks it so, usually a phone's hotspot.
+                       means the system marks it so, usually a phone's hotspot;
+                       Windows only when it is set as metered.
         Router maker   Who made the router, read from the first half of its
                        hardware address, the OUI. With U/L bit 1 the address
                        is locally administered and the OUI is looked up with
