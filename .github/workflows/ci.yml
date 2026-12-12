@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # Windows-only code ran nowhere for a month after .NET 11 and broke
+    # unnoticed; every platform flextimed ships on runs the tests.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      # Old zone names like CET live in tzdata-legacy, which the runner
+      # image stopped shipping on 2026-11-16.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install --yes --no-install-recommends tzdata-legacy
+      - run: dotnet build --configuration Release
+      - run: dotnet test --configuration Release --no-build --project Tests/Test.Flextime
