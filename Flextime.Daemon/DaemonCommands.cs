@@ -462,11 +462,8 @@ public class DaemonCommands(
             return;
         }
 
-        if (!OperatingSystem.IsWindows())
-        {
-            StateFiles.Replace(StateFiles.SleepPath,
-                noMeasureOnSleep ? "off" : monitor.WatchingSleep ? "on" : "failed");
-        }
+        StateFiles.Replace(StateFiles.SleepPath,
+            noMeasureOnSleep ? "off" : monitor.WatchingSleep ? "on" : "failed");
 
         var version = VersionHelper.GetVersion();
 

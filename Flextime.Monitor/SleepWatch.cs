@@ -6,8 +6,7 @@ namespace Flextime.Monitor;
 /// <summary>
 /// Hears of a coming sleep and holds it for a moment, so that input in
 /// the minute before the lid closed is measured before the next tick,
-/// which only comes after the wake.  macOS and Linux; on Windows the
-/// session lock event does the same.
+/// which only comes after the wake.  macOS, Linux and Windows.
 /// </summary>
 public static class SleepWatch
 {
@@ -38,7 +37,12 @@ public static class SleepWatch
                 return await LinuxSleepWatch.Start(beforeSleep, logger);
             }
 
-            logger.LogInformation("Measuring on sleep is for macOS and Linux; here the session lock does it.");
+            if (OperatingSystem.IsWindows())
+            {
+                return WindowsSleepWatch.Start(beforeSleep, logger);
+            }
+
+            logger.LogInformation("Measuring on sleep is for macOS, Linux and Windows.");
         }
         catch (Exception exception)
         {
