@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security;
 using System.Text;
 using System.Xml;
@@ -114,17 +115,34 @@ public static class ServiceFiles
 
          """;
 
-    public static string WindowsTaskXml(string description, string userId, IReadOnlyList<string> command, TimeSpan? repetition, TimeSpan? executionTimeLimit)
+    /// <summary>
+    /// A scheduled task that runs <paramref name="command"/> at logon and,
+    /// with <paramref name="repetition"/>, also every interval from
+    /// <paramref name="repetitionStart"/> (local time; now by default).
+    /// </summary>
+    /// <remarks>
+    /// The repetition hangs on a time trigger, not on the logon trigger:
+    /// a logon trigger's repetition starts only when the trigger fires, so
+    /// a task registered (or re-registered, on upgrade) between logons
+    /// would not repeat until the next logon.  A time trigger repeats from
+    /// its start boundary, across logons and restarts, and being the only
+    /// one that repeats it never runs the task twice an interval.
+    /// </remarks>
+    public static string WindowsTaskXml(string description, string userId, IReadOnlyList<string> command, TimeSpan? repetition, TimeSpan? executionTimeLimit, DateTime? repetitionStart = null)
     {
         var user = SecurityElement.Escape(userId);
 
         // The schema requires Repetition before the other trigger elements.
-        var repetitionElement = repetition.HasValue
+        var timeTrigger = repetition.HasValue
             ? $"""
+                  <TimeTrigger>
                     <Repetition>
                       <Interval>{XmlConvert.ToString(repetition.Value)}</Interval>
                       <StopAtDurationEnd>false</StopAtDurationEnd>
                     </Repetition>
+                    <StartBoundary>{(repetitionStart ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)}</StartBoundary>
+                    <Enabled>true</Enabled>
+                  </TimeTrigger>
 
               """
             : string.Empty;
@@ -143,8 +161,8 @@ public static class ServiceFiles
                     <Description>{SecurityElement.Escape(description)}</Description>
                   </RegistrationInfo>
                   <Triggers>
-                    <LogonTrigger>
-                {repetitionElement}      <Enabled>true</Enabled>
+                {timeTrigger}    <LogonTrigger>
+                      <Enabled>true</Enabled>
                       <UserId>{user}</UserId>
                     </LogonTrigger>
                   </Triggers>

@@ -62,7 +62,8 @@ On macOS that is two launchd agents, `se.flextime.listen` and
 `flextime-listen.service` and `flextime-sync.timer`; on Windows two
 scheduled tasks, and there `--time-zone` is required.  The tasks run
 flextimed through `flextimedw.exe` next to it, which gives it no
-console window; without it each run shows one.  Run without a
+console window; without it each run shows one.  Sync repeats from the
+install on, not from the next logon.  Run without a
 command, `flextimed` shows the installation and whether it is healthy;
 `flextimed status --days 7` also lists the latest seven days, and
 `--days 0` lists every day on disk.

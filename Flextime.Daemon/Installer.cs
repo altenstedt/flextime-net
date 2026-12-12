@@ -532,7 +532,6 @@ public class Installer(DeviceCode deviceCode)
             await Run(Schtasks, "/Run", "/TN", name);
         }
 
-        Console.WriteLine("The sync repetition schedule takes full effect at the next logon.");
         Console.WriteLine($"Check status with: schtasks /Query /TN \"{ListenTask}\"");
         return 0;
     }

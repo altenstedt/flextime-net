@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Flextime.Daemon;
 
 namespace Test.Flextime;
@@ -104,6 +105,48 @@ public class ServiceFilesTests
 
         Assert.Contains("<Interval>PT20M</Interval>", xml);
         Assert.Contains("<ExecutionTimeLimit>PT1H</ExecutionTimeLimit>", xml);
+    }
+
+    [Fact]
+    public void WindowsTaskXmlRepeatsFromInstallNotFromLogon()
+    {
+        var xml = ServiceFiles.WindowsTaskXml("Flextime sync", @"MACHINE\user", [@"C:\Flextime\flextimed.exe", "sync", "--once"], repetition: TimeSpan.FromMinutes(1), executionTimeLimit: TimeSpan.FromHours(1), repetitionStart: new DateTime(2026, 12, 12, 9, 48, 57));
+        var task = XDocument.Parse(xml);
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        // A logon trigger's repetition waits for the next logon; a time
+        // trigger's starts at once.  Only one of them repeats, so the task
+        // never runs twice a minute.
+        var time = task.Descendants(ns + "TimeTrigger").Single();
+        var logon = task.Descendants(ns + "LogonTrigger").Single();
+
+        Assert.Equal("PT1M", time.Element(ns + "Repetition")?.Element(ns + "Interval")?.Value);
+        Assert.Equal("2026-12-12T09:48:57", time.Element(ns + "StartBoundary")?.Value);
+        Assert.Null(logon.Element(ns + "Repetition"));
+
+        // The schema wants Repetition first, then StartBoundary, then Enabled.
+        Assert.Equal(["Repetition", "StartBoundary", "Enabled"], time.Elements().Select(element => element.Name.LocalName));
+    }
+
+    [Fact]
+    public void WindowsTaskXmlWithoutRepetitionRunsAtLogonOnly()
+    {
+        var xml = ServiceFiles.WindowsTaskXml("Flextime listen", @"MACHINE\user", [@"C:\Flextime\flextimed.exe", "listen"], repetition: null, executionTimeLimit: null);
+        var task = XDocument.Parse(xml);
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        Assert.Empty(task.Descendants(ns + "TimeTrigger"));
+        Assert.Single(task.Descendants(ns + "LogonTrigger"));
+    }
+
+    [Fact]
+    public void WindowsTaskXmlRunsTheCommandItIsGiven()
+    {
+        // Install puts the launcher first; the task XML runs what it gets.
+        var xml = ServiceFiles.WindowsTaskXml("Flextime listen", @"MACHINE\user", [@"C:\Flextime\flextimedw.exe", @"C:\Flextime\flextimed.exe", "listen"], repetition: null, executionTimeLimit: null);
+
+        Assert.Contains(@"<Command>C:\Flextime\flextimedw.exe</Command>", xml);
+        Assert.Contains(@"<Arguments>C:\Flextime\flextimed.exe listen</Arguments>", xml);
     }
 
     [Fact]
