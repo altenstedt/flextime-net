@@ -4,6 +4,8 @@
     <!-- A Windows program, not a console one: starting it opens no console
          window, and the console program it runs gets one without a window. -->
     <OutputType>WinExe</OutputType>
+    <!-- The name install looks for next to flextimed.exe. -->
+    <AssemblyName>flextimedw</AssemblyName>
     <TargetFramework>net11.0</TargetFramework>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>

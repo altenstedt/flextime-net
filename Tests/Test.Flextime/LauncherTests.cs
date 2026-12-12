@@ -20,7 +20,7 @@ public class LauncherTests : IDisposable
         Directory.Delete(folder, recursive: true);
     }
 
-    private static string Launcher => Path.Combine(AppContext.BaseDirectory, "Flextime.Launcher.exe");
+    private static string Launcher => Path.Combine(AppContext.BaseDirectory, "flextimedw.exe");
 
     private static string Cmd => Path.Combine(Environment.SystemDirectory, "cmd.exe");
 
