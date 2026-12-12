@@ -170,6 +170,9 @@ public class UserInputMonitor(
 
                             SessionLockChanged(true);
                         }
+                        // Back from fast user switching there was a lock but no
+                        // unlock (seen 2026-12-12): the per-minute lock state
+                        // read clears it, and measuring resumes at the next tick.
                         else if (e.Reason == SessionSwitchReason.SessionUnlock)
                         {
                             SessionLockChanged(false);
