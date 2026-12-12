@@ -184,12 +184,18 @@ dotnet publish Flextime.Daemon -c Release --use-current-runtime
 
 and install the two binaries as `~/.local/bin/flextime` and
 `~/.local/bin/flextimed`.  On Windows also publish the launcher the
-scheduled tasks run, and install it as `flextimedw.exe` next to
-`flextimed.exe`; `flextimed stop` first, as a running task holds both:
+scheduled tasks run, `flextimedw.exe`, and put it next to
+`flextimed.exe`:
 
 ```sh
 dotnet publish Flextime.Launcher -c Release --use-current-runtime
 ```
+
+On Windows a running task holds both files, so to upgrade, rename the
+old ones aside (Windows allows that, not overwriting them), copy the new
+ones in, and run `flextimed install --time-zone <zone>` again: it ends
+the old listen, registers both tasks anew and starts them.  Delete the
+renamed files once the old listen has ended.
 
 # Places
 
