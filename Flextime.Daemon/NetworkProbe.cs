@@ -556,9 +556,21 @@ public static partial class NetworkProbe
             }
         }
 
-        var output = OperatingSystem.IsWindows()
-            ? await Run(Path.Combine(Environment.SystemDirectory, "arp.exe"), "-a", address.ToString())
-            : await Run("/usr/sbin/arp", "-n", address.ToString());
+        if (OperatingSystem.IsWindows())
+        {
+            // In-process, where arp.exe was a process of its own, twice
+            // when the router had to be looked up again.
+            try
+            {
+                return NeighbourTable.Find(address);
+            }
+            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+            {
+                return null;
+            }
+        }
+
+        var output = await Run("/usr/sbin/arp", "-n", address.ToString());
 
         return output == null ? null : ParseMac(output);
     }
