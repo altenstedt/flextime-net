@@ -42,18 +42,31 @@ public static unsafe class NetworkCost
     /// address; null when it cannot be read.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    public static uint? Read(IPAddress destination)
+    public static uint? Read(IPAddress destination) => Read(destination, out _);
+
+    /// <summary>
+    /// <see cref="Read(IPAddress)"/>, saying which step failed when it
+    /// gives null, with its HRESULT: for a test on a machine where it does.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static uint? Read(IPAddress destination, out string? failure)
     {
+        failure = null;
+
         if (destination.AddressFamily != AddressFamily.InterNetwork)
         {
+            failure = "not an IPv4 address";
             return null;
         }
 
         var clsid = NetworkListManager;
         var iid = INetworkCostManager;
 
-        if (CoCreateInstance(&clsid, IntPtr.Zero, ClassContextAll, &iid, out var manager) < 0 || manager == IntPtr.Zero)
+        var created = CoCreateInstance(&clsid, IntPtr.Zero, ClassContextAll, &iid, out var manager);
+
+        if (created < 0 || manager == IntPtr.Zero)
         {
+            failure = $"CoCreateInstance 0x{created:x8}";
             return null;
         }
 
@@ -67,7 +80,15 @@ public static unsafe class NetworkCost
             // Slot 3, after IUnknown's three: HRESULT GetCost(DWORD*, NLM_SOCKADDR*).
             var getCost = (delegate* unmanaged[Stdcall]<IntPtr, uint*, NlmSocketAddress*, int>)vtable[3];
 
-            return getCost(manager, &cost, &address) == 0 ? cost : null;
+            var result = getCost(manager, &cost, &address);
+
+            if (result != 0)
+            {
+                failure = $"GetCost 0x{result:x8}";
+                return null;
+            }
+
+            return cost;
         }
         finally
         {

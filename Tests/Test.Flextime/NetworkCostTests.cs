@@ -81,9 +81,18 @@ public class NetworkCostTests
 
         Assert.SkipWhen(gateway == null, "No IPv4 gateway.");
 
-        var cost = NetworkCost.Read(gateway!);
+        var cost = NetworkCost.Read(gateway!, out var failure);
 
-        Assert.NotNull(cost);
+        // CI's Windows Server VM may have no cost to give; flextimed then
+        // takes the network as not metered.  A laptop must give one.
+        Assert.SkipWhen(cost == null && IsWindowsServer(), $"No network cost on Windows Server: {failure}.");
+        Assert.True(cost != null, $"No network cost: {failure}.");
         Assert.NotEqual(NetworkCost.Unknown, cost!.Value & NetworkCost.LevelMask);
     }
+
+    // "Client" on Windows 10 and 11; "Server" or "Server Core" otherwise.
+    private static bool IsWindowsServer() =>
+        OperatingSystem.IsWindows()
+        && Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "InstallationType", null) is string type
+        && type.StartsWith("Server", StringComparison.OrdinalIgnoreCase);
 }
