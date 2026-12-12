@@ -23,6 +23,24 @@ public static class Program
 {
     private const int ErrorNotSupported = 50;
     private const int ErrorInvalidParameter = 87;
+    private const uint PeekMessageNoRemove = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Message
+    {
+        public IntPtr Window;
+        public uint Id;
+        public UIntPtr WParam;
+        public IntPtr LParam;
+        public uint Time;
+        public int X;
+        public int Y;
+        public uint Private;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "PeekMessageW", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PeekMessage(out Message message, IntPtr window, uint filterMin, uint filterMax, uint remove);
 
     public static int Main(string[] args)
     {
@@ -35,6 +53,11 @@ public static class Program
         {
             return ErrorInvalidParameter;
         }
+
+        // A Windows program that never looks at its messages may keep the
+        // busy cursor up for seconds after it starts; looking once tells
+        // Windows it is ready.
+        PeekMessage(out _, IntPtr.Zero, 0, 0, PeekMessageNoRemove);
 
         // Before the program starts, so that it and whatever it starts in
         // turn are in the job from their first instruction.
