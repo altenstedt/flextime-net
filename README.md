@@ -65,7 +65,10 @@ flextimed through `flextimedw.exe` next to it, which gives it no
 console window; without it each run shows one.  Sync repeats from the
 install on, not from the next logon, and the listen task is asked to
 start every minute too, which starts listen again within a minute if
-it crashed and does nothing while it runs.  Run without a
+it crashed and does nothing while it runs.  A listen that fails at
+every start is tried again every minute, each try a short run without
+a window and an entry in the event log; `flextimed stop` ends the
+tries.  Run without a
 command, `flextimed` shows the installation and whether it is healthy;
 `flextimed status --days 7` also lists the latest seven days, and
 `--days 0` lists every day on disk.
