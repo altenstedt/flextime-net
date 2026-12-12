@@ -542,13 +542,26 @@ public class PauseTests : IDisposable
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         PauseFile.Write(PausePath, Now.AddHours(1), Now);
 
+        var written = 0;
+
         var writer = Task.Run(() =>
         {
             var hours = 1;
 
             while (!stop.IsCancellationRequested)
             {
-                PauseFile.Write(PausePath, Now.AddHours(hours % 5 + 1), Now);
+                try
+                {
+                    PauseFile.Write(PausePath, Now.AddHours(hours % 5 + 1), Now);
+                    written++;
+                }
+                catch (Exception exception) when (OperatingSystem.IsWindows() && exception is IOException or UnauthorizedAccessException)
+                {
+                    // Windows now and then refuses the rename for longer
+                    // than the write tries, the virus scanner holding the
+                    // file just written; what is tested is the reads.
+                }
+
                 hours++;
             }
         }, TestContext.Current.CancellationToken);
@@ -561,6 +574,8 @@ public class PauseTests : IDisposable
         }
 
         await writer;
+
+        Assert.True(written > 0, "no write went through");
 
         // On Windows the rename goes through while the file is read, but
         // now and then a read still loses to it and fails; that reads as
