@@ -463,6 +463,9 @@ public class SyncPassTests : IDisposable
             return;
         }
 
+        // Root reads a file whatever its mode, as in a container.
+        Assert.SkipWhen(Environment.UserName == "root", "Root can read a file with no permissions.");
+
         await Settled();
 
         File.SetUnixFileMode(RecordPath, UnixFileMode.None);
