@@ -436,26 +436,12 @@ public class PauseTests : IDisposable
         var target = Path.Combine(folder, "elsewhere.txt");
 
         File.WriteAllText(target, "keep");
-        LinkOrSkip(PausePath, target);
+        SymbolicLinks.CreateOrSkip(PausePath, target);
 
         PauseFile.Write(PausePath, Now.AddHours(1), Now);
 
         Assert.Equal("keep", File.ReadAllText(target));
         Assert.True(new PauseReader(new PauseFileSource(PausePath)).Check(Now).IsPaused);
-    }
-
-    // Windows lets only an administrator, or anyone in Developer Mode,
-    // create a symbolic link.
-    private static void LinkOrSkip(string path, string target)
-    {
-        try
-        {
-            File.CreateSymbolicLink(path, target);
-        }
-        catch (IOException exception) when (OperatingSystem.IsWindows())
-        {
-            Assert.Skip($"Cannot create a symbolic link here: {exception.Message}");
-        }
     }
 
     [Fact]
@@ -472,7 +458,7 @@ public class PauseTests : IDisposable
         var target = Path.Combine(folder, "elsewhere.txt");
 
         File.WriteAllText(target, Text(Now.AddHours(1), Now));
-        LinkOrSkip(PausePath, target);
+        SymbolicLinks.CreateOrSkip(PausePath, target);
 
         Assert.Equal(PauseState.Invalid, new PauseReader(new PauseFileSource(PausePath)).Check(Now).State);
     }

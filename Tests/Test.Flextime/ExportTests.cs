@@ -192,23 +192,22 @@ public class ExportTests : IDisposable
     [Fact]
     public void Save_replaces_a_symbolic_link_instead_of_writing_through_it()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var victim = Path.Combine(folder, "victim.txt");
         var path = Path.Combine(folder, "export.json");
 
         File.WriteAllText(victim, "keep me");
-        File.CreateSymbolicLink(path, victim);
+        SymbolicLinks.CreateOrSkip(path, victim);
 
         Export.Save(Sample, path);
 
         Assert.Equal("keep me", File.ReadAllText(victim));
         Assert.Null(new FileInfo(path).LinkTarget);
         Assert.NotNull(JsonNode.Parse(File.ReadAllText(path)));
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        }
     }
 
     [Fact]

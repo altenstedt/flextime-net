@@ -294,15 +294,10 @@ public class ComputerNamesTests : IDisposable
     [Fact]
     public async Task A_linked_report_file_is_not_followed()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var target = Path.Combine(folder, "elsewhere.txt");
 
         File.WriteAllText(target, $"flextime hostname 1\n{UtcToday}\nMartin's MacBook Pro\n");
-        File.CreateSymbolicLink(HostnameReportPath, target);
+        SymbolicLinks.CreateOrSkip(HostnameReportPath, target);
 
         var api = new FakeApi();
 
