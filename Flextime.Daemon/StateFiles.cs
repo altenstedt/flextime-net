@@ -116,9 +116,11 @@ public static class StateFiles
     /// </summary>
     /// <remarks>
     /// On Windows the rename itself is refused as access denied now and
-    /// then, for up to about half a second, with no process holding the
-    /// file that the Restart Manager can name: most likely the virus
-    /// scanner looking at the file just written.  The same tries cover it.
+    /// then, with no process holding the file that the Restart Manager
+    /// can name: Defender's real-time scan of the file just written
+    /// (confirmed by excluding the process).  Most refusals last 0.2 to
+    /// 0.5 s and the tries cover them; a rare one lasts over 6 s, and the
+    /// caller then reports the failure.
     /// </remarks>
     public static void ReplaceBytes(string path, byte[] bytes)
     {
@@ -139,8 +141,8 @@ public static class StateFiles
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < ReplaceAttempts)
             {
-                // 50 ms, doubling: about 1.5 s in all, which has covered
-                // most refusals seen, the longest about half a second.
+                // 50 ms, doubling: about 1.5 s in all, which covers most
+                // refusals seen (0.2 to 0.5 s), not the rare longer ones.
                 // Only on a refusal, but then also inside listen, which
                 // writes listen.txt this way when the zone changes.
                 Thread.Sleep(ReplaceRetry * (1 << (attempt - 1)));
