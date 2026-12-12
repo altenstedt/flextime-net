@@ -485,6 +485,18 @@ public class Installer(DeviceCode deviceCode)
 
         if (File.Exists(launcher))
         {
+            // Copying one without the other breaks the tasks silently: an
+            // older launcher takes --log for the program, and sync then
+            // fails every minute without reaching the server.
+            var launcherVersion = FileVersionInfo.GetVersionInfo(launcher).ProductVersion;
+            var ownVersion = VersionHelper.GetVersion();
+
+            if (!VersionHelper.SameRelease(launcherVersion, ownVersion))
+            {
+                Console.Error.WriteLine($"{WindowsLauncher} is {launcherVersion?.Split('+')[0] ?? "of no version"}, flextimed is {ownVersion?.Split('+')[0] ?? "of no version"}: copy both, then install again.");
+                return 1;
+            }
+
             listenCommand = [launcher, .. listenCommand];
 
             // A log, as on macOS, and no terminal on either side, without

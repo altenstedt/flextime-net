@@ -24,4 +24,13 @@ public static class VersionHelper
             ? semanticVersion.WithMetadataParsedFrom(semanticVersion.Metadata[..7]).ToString()
             : semanticVersion.ToString();
     }
+
+    /// <summary>
+    /// Whether two versions are the same release, whatever commit each
+    /// names after the plus; false when either is missing.
+    /// </summary>
+    public static bool SameRelease(string? one, string? other) =>
+        !string.IsNullOrWhiteSpace(one)
+        && !string.IsNullOrWhiteSpace(other)
+        && string.Equals(one.Split('+')[0].Trim(), other.Split('+')[0].Trim(), StringComparison.Ordinal);
 }
