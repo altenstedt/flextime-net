@@ -75,21 +75,11 @@ public static class PauseFile
 
     /// <summary>
     /// Writes the file whole or not at all, so listen never reads half
-    /// of it.
+    /// of it, and tries again for a moment where Windows refuses the
+    /// rename; see <see cref="StateFiles.ReplaceBytes"/>.
     /// </summary>
-    public static void Write(string path, DateTimeOffset end, DateTimeOffset written)
-    {
-        var directory = Path.GetDirectoryName(path);
-
-        if (!string.IsNullOrEmpty(directory))
-        {
-            PrivateFolder.Ensure(directory);
-        }
-
-        var bytes = Encoding.UTF8.GetBytes(Format(end, written));
-
-        PrivateFile.Replace(path, stream => stream.Write(bytes));
-    }
+    public static void Write(string path, DateTimeOffset end, DateTimeOffset written) =>
+        StateFiles.ReplaceBytes(path, Encoding.UTF8.GetBytes(Format(end, written)));
 
     /// <summary>
     /// Reads <paramref name="text"/> against <paramref name="now"/>.

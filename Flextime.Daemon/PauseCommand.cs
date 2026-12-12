@@ -132,7 +132,7 @@ public partial class PauseCommand(IHttpClientFactory httpClientFactory, DeviceCo
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Error.WriteLine($"Could not write the pause: {exception.Message}");
+            Error.WriteLine($"Could not write the pause, as another program had the file, often a virus scanner; try again. {exception.Message}");
 
             return 1;
         }

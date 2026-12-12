@@ -106,7 +106,21 @@ public static class StateFiles
     /// tried a few times before giving up.  Windows reports that as
     /// either exception.
     /// </remarks>
-    public static void Replace(string path, params string[] lines)
+    public static void Replace(string path, params string[] lines) =>
+        // As File.WriteAllLines writes them: UTF-8 without a mark.
+        ReplaceBytes(path, new UTF8Encoding(false).GetBytes(string.Concat(lines.Select(line => line + Environment.NewLine))));
+
+    /// <summary>
+    /// <see cref="Replace(string, string[])"/> with the file's bytes as
+    /// they are, for the pause file, whose text has a format of its own.
+    /// </summary>
+    /// <remarks>
+    /// On Windows the rename itself is refused as access denied now and
+    /// then, for up to about half a second, with no process holding the
+    /// file that the Restart Manager can name: most likely the virus
+    /// scanner looking at the file just written.  The same tries cover it.
+    /// </remarks>
+    public static void ReplaceBytes(string path, byte[] bytes)
     {
         var directory = Path.GetDirectoryName(path);
 
@@ -114,9 +128,6 @@ public static class StateFiles
         {
             PrivateFolder.Ensure(directory);
         }
-
-        // As File.WriteAllLines writes them: UTF-8 without a mark.
-        var bytes = new UTF8Encoding(false).GetBytes(string.Concat(lines.Select(line => line + Environment.NewLine)));
 
         for (var attempt = 1; ; attempt++)
         {
@@ -128,12 +139,16 @@ public static class StateFiles
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < ReplaceAttempts)
             {
-                Thread.Sleep(ReplaceRetry);
+                // 50 ms, doubling: about 1.5 s in all, which has covered
+                // most refusals seen, the longest about half a second.
+                // Only on a refusal, but then also inside listen, which
+                // writes listen.txt this way when the zone changes.
+                Thread.Sleep(ReplaceRetry * (1 << (attempt - 1)));
             }
         }
     }
 
-    private const int ReplaceAttempts = 5;
+    private const int ReplaceAttempts = 6;
     private static readonly TimeSpan ReplaceRetry = TimeSpan.FromMilliseconds(50);
 
     /// <summary>Returns null when the file is missing or unreadable.</summary>
