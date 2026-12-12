@@ -21,6 +21,7 @@ public class Installer(DeviceCode deviceCode)
 
     private const string ListenTask = "Flextime Listen";
     private const string SyncTask = "Flextime Sync";
+    private const string WindowsLauncher = "flextimedw.exe";
 
     // How long to wait for launchd to let go of a label, and how many
     // times to try taking it back.  See Bootout below for why.
@@ -474,6 +475,21 @@ public class Installer(DeviceCode deviceCode)
     private static async Task<int> InstallWindows(List<string> listenCommand, List<string> syncCommand, TimeSpan every)
     {
         var user = $"{Environment.UserDomainName}\\{Environment.UserName}";
+
+        // A task that runs flextimed itself opens a console window each
+        // time, and closing listen's ends listen; the launcher next to
+        // flextimed runs it without one.
+        var launcher = Path.Combine(Path.GetDirectoryName(listenCommand[0]) ?? ".", WindowsLauncher);
+
+        if (File.Exists(launcher))
+        {
+            listenCommand = [launcher, .. listenCommand];
+            syncCommand = [launcher, .. syncCommand];
+        }
+        else
+        {
+            Console.Error.WriteLine($"{WindowsLauncher} is not next to flextimed, so listen and sync each show a console window.");
+        }
 
         foreach (var (name, xml) in new[]
                  {

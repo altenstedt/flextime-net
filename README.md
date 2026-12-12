@@ -60,7 +60,9 @@ On macOS that is two launchd agents, `se.flextime.listen` and
 `se.flextime.sync`, in `~/Library/LaunchAgents`, logging to
 `~/Library/Logs/Flextime`.  On Linux it is the systemd user units
 `flextime-listen.service` and `flextime-sync.timer`; on Windows two
-scheduled tasks, and there `--time-zone` is required.  Run without a
+scheduled tasks, and there `--time-zone` is required.  The tasks run
+flextimed through `flextimedw.exe` next to it, which gives it no
+console window; without it each run shows one.  Run without a
 command, `flextimed` shows the installation and whether it is healthy;
 `flextimed status --days 7` also lists the latest seven days, and
 `--days 0` lists every day on disk.
@@ -180,7 +182,13 @@ dotnet publish Flextime.Daemon -c Release --use-current-runtime
 ```
 
 and install the two binaries as `~/.local/bin/flextime` and
-`~/.local/bin/flextimed`.
+`~/.local/bin/flextimed`.  On Windows also publish the launcher the
+scheduled tasks run, and install it as `flextimedw.exe` next to
+`flextimed.exe`; `flextimed stop` first, as a running task holds both:
+
+```sh
+dotnet publish Flextime.Launcher -c Release --use-current-runtime
+```
 
 # Places
 

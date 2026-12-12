@@ -25,6 +25,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Flextime.Client\Flextime.Client.csproj" />
     <ProjectReference Include="..\..\Flextime.Daemon\Flextime.Daemon.csproj" />
+    <!-- For its executable, which the tests run. -->
+    <ProjectReference Include="..\..\Flextime.Launcher\Flextime.Launcher.csproj" />
     <ProjectReference Include="..\..\Flextime\Flextime.csproj" />
   </ItemGroup>
 
