@@ -115,8 +115,8 @@ public class ServiceFilesTests
         XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
         // A logon trigger's repetition waits for the next logon; a time
-        // trigger's starts at once.  Only one of them repeats, so the task
-        // never runs twice a minute.
+        // trigger's starts at once.  Only one of them repeats, so there is
+        // one chain of runs, not two.
         var time = task.Descendants(ns + "TimeTrigger").Single();
         var logon = task.Descendants(ns + "LogonTrigger").Single();
 

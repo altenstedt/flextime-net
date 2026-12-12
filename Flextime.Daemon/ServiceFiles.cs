@@ -126,7 +126,9 @@ public static class ServiceFiles
     /// a task registered (or re-registered, on upgrade) between logons
     /// would not repeat until the next logon.  A time trigger repeats from
     /// its start boundary, across logons and restarts, and being the only
-    /// one that repeats it never runs the task twice an interval.
+    /// one that repeats there is one chain of runs, not two.  A logon, or
+    /// a run caught up after sleep, can still start one a few seconds
+    /// after another.
     /// </remarks>
     public static string WindowsTaskXml(string description, string userId, IReadOnlyList<string> command, TimeSpan? repetition, TimeSpan? executionTimeLimit, DateTime? repetitionStart = null)
     {
