@@ -158,26 +158,71 @@ public static class StateFiles
     /// Opened to share writing and deleting, so that a writer may
     /// replace the file by rename while it is read here, Windows
     /// included.
+    /// On Windows a replace leaves the name missing for a moment, up to
+    /// tens of milliseconds, even with a POSIX rename (seen on NTFS, with
+    /// Defender on): a file found missing while a new one waits beside it
+    /// is read again, so that listen never takes a file being replaced
+    /// for one that is gone, such as location off for a tick.
     /// </remarks>
     public static string[]? TryRead(string path)
     {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+
+                var lines = new List<string>();
+
+                while (reader.ReadLine() is { } line)
+                {
+                    lines.Add(line);
+                }
+
+                return lines.ToArray();
+            }
+            catch (FileNotFoundException) when (OperatingSystem.IsWindows() && attempt < MissingAttempts && BeingReplaced(path))
+            {
+                Thread.Sleep(MissingRetry);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
+
+    // 10 ms each, 100 ms at most: the gaps seen last under 30 ms.
+    private const int MissingAttempts = 10;
+    private static readonly TimeSpan MissingRetry = TimeSpan.FromMilliseconds(10);
+
+    // A replacement written in the last seconds: PrivateFile.Replace's
+    // "<path>.<guid>.tmp".  One left by a writer that died is older, and
+    // does not hold reads up.
+    private static readonly TimeSpan ReplacementAge = TimeSpan.FromSeconds(2);
+
+    /// <summary>Whether a replacement for <paramref name="path"/> is being written.</summary>
+    public static bool BeingReplaced(string path)
+    {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
 
-            var lines = new List<string>();
-
-            while (reader.ReadLine() is { } line)
+            if (string.IsNullOrEmpty(directory))
             {
-                lines.Add(line);
+                return false;
             }
 
-            return lines.ToArray();
+            var now = DateTime.UtcNow;
+
+            return new DirectoryInfo(directory)
+                .EnumerateFiles($"{Path.GetFileName(path)}.*.tmp")
+                .Any(file => now - file.LastWriteTimeUtc < ReplacementAge);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return false;
         }
     }
 
