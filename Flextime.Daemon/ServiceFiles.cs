@@ -155,6 +155,7 @@ public static class ServiceFiles
         var arguments = string.Join(' ', command.Skip(1).Select(WindowsArgument));
 
         RejectControlCharacters(command[0]);
+        RejectExpandable(command[0]);
 
         return $"""
                 <?xml version="1.0" encoding="UTF-16"?>
@@ -230,6 +231,7 @@ public static class ServiceFiles
     public static string WindowsArgument(string argument)
     {
         RejectControlCharacters(argument);
+        RejectExpandable(argument);
 
         if (argument.Length > 0 && !argument.Any(character => character is ' ' or '\t' or '"'))
         {
@@ -266,6 +268,23 @@ public static class ServiceFiles
         if (argument.Any(char.IsControl))
         {
             throw new ArgumentException("A service command cannot hold control characters.", nameof(argument));
+        }
+    }
+
+    /// <summary>
+    /// Whether Task Scheduler would expand part of <paramref name="argument"/>:
+    /// it replaces %NAME% with the variable in the command and its
+    /// arguments, and nothing escapes a percent sign there.  A lone one is
+    /// left alone.
+    /// </summary>
+    public static bool IsExpandable(string argument) =>
+        argument.Split('%') is { Length: > 2 } parts && parts[1..^1].Any(name => name.Length > 0);
+
+    private static void RejectExpandable(string argument)
+    {
+        if (IsExpandable(argument))
+        {
+            throw new ArgumentException("A scheduled task would expand %NAME% in its command.", nameof(argument));
         }
     }
 }

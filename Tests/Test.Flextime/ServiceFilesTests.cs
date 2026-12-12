@@ -205,4 +205,27 @@ public class ServiceFilesTests
     {
         Assert.Equal(expected, ServiceFiles.WindowsArgument(argument));
     }
+
+    [Theory]
+    [InlineData("%USERPROFILE%", true)]
+    [InlineData(@"C:\a%b%c\f.exe", true)]
+    [InlineData("%%%", false)]
+    [InlineData("100%", false)]
+    [InlineData("%%", false)]
+    [InlineData("a%%b%", true)]
+    [InlineData("a%b", false)]
+    [InlineData("plain", false)]
+    public void A_pair_of_percent_signs_is_expandable(string argument, bool expandable)
+    {
+        Assert.Equal(expandable, ServiceFiles.IsExpandable(argument));
+    }
+
+    [Fact]
+    public void A_task_never_holds_what_Task_Scheduler_would_expand()
+    {
+        Assert.Throws<ArgumentException>(() => ServiceFiles.WindowsArgument("%TEMP%"));
+        Assert.Throws<ArgumentException>(() => ServiceFiles.WindowsTaskXml("d", "u", [@"C:\%x%\f.exe", "sync"], null, null));
+        Assert.Throws<ArgumentException>(() => ServiceFiles.WindowsTaskXml("d", "u", [@"C:\f.exe", "--log", @"C:\%TEMP%\s.log"], null, null));
+        Assert.Contains("50%", ServiceFiles.WindowsTaskXml("d", "u", [@"C:\f.exe", "50%"], null, null));
+    }
 }

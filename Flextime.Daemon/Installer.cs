@@ -508,6 +508,14 @@ public class Installer(DeviceCode deviceCode)
             Console.Error.WriteLine($"{WindowsLauncher} is not next to flextimed, so listen and sync each show a console window.");
         }
 
+        // Task Scheduler would put a variable's value in place of %NAME%,
+        // and has no way to escape it.
+        if (listenCommand.Concat(syncCommand).FirstOrDefault(ServiceFiles.IsExpandable) is { } expandable)
+        {
+            Console.Error.WriteLine($"A scheduled task would read {expandable} as holding an environment variable; install flextimed in a folder without percent signs.");
+            return 1;
+        }
+
         foreach (var (name, xml) in new[]
                  {
                      // Task Scheduler restarts a task only when it fails to
