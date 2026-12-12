@@ -34,9 +34,9 @@ jobs:
       - run: dotnet build --configuration Release
       - run: dotnet test --configuration Release --no-build --project Tests/Test.Flextime
 
-  windows-release:
-    # The Windows release as shipped: native AOT, zipped, then run and
-    # installed on a machine of its own.  The zip is kept for two weeks.
+  windows-zip:
+    # The Windows zip as installed: native AOT, then run and installed on
+    # a machine of its own.  Kept for two weeks; nothing is published.
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

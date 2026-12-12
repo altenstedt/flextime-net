@@ -202,21 +202,22 @@ scheduled tasks run, `flextimedw.exe`, and put it next to
 dotnet publish Flextime.Launcher -c Release --use-current-runtime
 ```
 
-On Windows, a release can be installed, or an installation upgraded,
-with one command in PowerShell. It downloads the latest release's zip
-from GitHub, checks its SHA-256, puts `flextime.exe`, `flextimed.exe`
-and `flextimedw.exe` in `~\.local\bin` (added to your PATH) and runs
-`flextimed install`. An upgrade keeps the time zone, the sync interval
-and `--no-measure-on-sleep` that the tasks were installed with:
+On Windows, `tools\windows\package.ps1` builds all three as a zip,
+and CI's windows-zip job builds and tests the same zip on every push
+(kept for two weeks as the run's artifact; nothing is published).
+`install.ps1` installs a zip, or upgrades an installation: it puts
+`flextime.exe`, `flextimed.exe` and `flextimedw.exe` in `~\.local\bin`
+(added to your PATH) and runs `flextimed install`, keeping the time
+zone, the sync interval and `--no-measure-on-sleep` that the tasks were
+installed with:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/altenstedt/flextime-net/main/tools/windows/install.ps1)))
+tools\windows\package.ps1
+tools\windows\install.ps1 -Zip artifacts\flextime-<version>-win-x64.zip
 ```
 
-Add `-Version 7.29.0` for a given release, or `-TimeZone <zone>` and
-`-Every <interval>` to change them. The programs are not signed. A
-release is made by pushing a tag `v<version>` that matches
-`Directory.Build.props`; CI builds the zip and runs it on every push.
+Add `-TimeZone <zone>` or `-Every <interval>` to change them. The
+programs are not signed.
 
 By hand: on Windows a running task holds both files, so to upgrade, rename the
 old ones aside (Windows allows that, not overwriting them), copy the new

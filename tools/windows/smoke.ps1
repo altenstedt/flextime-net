@@ -1,4 +1,4 @@
-# Runs the programs in a Windows release zip as built, native AOT: each
+# Runs the programs in a Windows zip as built, native AOT: each
 # starts, all three are one version, the launcher runs flextimed and
 # logs, and install.ps1 installs, registers both tasks and uninstalls.
 # For CI's Windows runner; it registers scheduled tasks, so run it on a

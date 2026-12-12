@@ -1,4 +1,4 @@
-# Builds the Windows release: flextime.exe, flextimed.exe and
+# Builds the Windows zip: flextime.exe, flextimed.exe and
 # flextimedw.exe as native AOT, in flextime-<version>-win-x64.zip, with
 # its SHA-256 in a .sha256 file next to it.  Unsigned.
 #

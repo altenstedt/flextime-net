@@ -1,21 +1,19 @@
-# Installs or upgrades flextime on Windows from a GitHub release:
+# Installs or upgrades flextime on Windows from a zip that package.ps1
+# built, locally or in CI (the windows-zip job's artifact):
 # flextime.exe, flextimed.exe and flextimedw.exe into ~\.local\bin, then
 # `flextimed install`, which registers the scheduled tasks and starts
 # listen.  An upgrade keeps the time zone, the sync interval and
 # --no-measure-on-sleep from the tasks already there.
 #
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/altenstedt/flextime-net/main/tools/windows/install.ps1)))
-#   ... -Version 7.29.0               a given release instead of the latest
+#   tools\windows\install.ps1 -Zip <file>
 #   ... -TimeZone Europe/Stockholm -Every 20m
-#   ... -Zip <file>                   a zip from package.ps1, no download
 #
 # The programs are unsigned.  Measurements and the sign-in are not
 # touched; `flextimed uninstall` removes the tasks.
 
 [CmdletBinding()]
 param(
-    [string]$Version,
-    [string]$Zip,
+    [Parameter(Mandatory)][string]$Zip,
     [string]$BinDir = (Join-Path $HOME '.local\bin'),
     [string]$TimeZone,
     [string]$Every,
@@ -28,7 +26,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$repository = 'altenstedt/flextime-net'
 $programs = 'flextime.exe', 'flextimed.exe', 'flextimedw.exe'
 $listenTask = 'Flextime Listen'
 $syncTask = 'Flextime Sync'
@@ -41,23 +38,6 @@ $work = Join-Path ([IO.Path]::GetTempPath()) "flextime-install-$PID"
 New-Item -ItemType Directory -Force $work | Out-Null
 
 try {
-    if (-not $Zip) {
-        $release = if ($Version) { "tags/v$($Version.TrimStart('v'))" } else { 'latest' }
-        $info = Invoke-RestMethod "https://api.github.com/repos/$repository/releases/$release" -Headers @{ 'User-Agent' = 'flextime-install' }
-        $asset = $info.assets | Where-Object name -like 'flextime-*-win-x64.zip' | Select-Object -First 1
-        $sum = $info.assets | Where-Object name -eq "$($asset.name).sha256" | Select-Object -First 1
-        if (-not $asset -or -not $sum) { throw "Release $($info.tag_name) has no Windows zip and checksum." }
-
-        $Zip = Join-Path $work $asset.name
-        Invoke-WebRequest $asset.browser_download_url -OutFile $Zip
-        Invoke-WebRequest $sum.browser_download_url -OutFile "$Zip.sha256"
-
-        $expected = ((Get-Content "$Zip.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
-        $actual = (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($expected -ne $actual) { throw "The download's SHA-256 is $actual, the release says $expected." }
-        Write-Host "Downloaded $($asset.name) ($($info.tag_name)), checksum verified."
-    }
-
     $files = Join-Path $work 'files'
     Expand-Archive -Path $Zip -DestinationPath $files -Force
 
