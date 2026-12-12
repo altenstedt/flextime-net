@@ -699,7 +699,7 @@ public class Sync(IHttpClientFactory httpClientFactory, Computer computer)
             // compared, so only that one moves the reconcile stamp.  A
             // refused day does not stop it: the server would refuse it
             // again on every pass until something changes.
-            StateFiles.Write(ReconcilePath, DateTimeOffset.UtcNow.ToString("O"));
+            StateFiles.Replace(ReconcilePath, DateTimeOffset.UtcNow.ToString("O"));
         }
 
         return complete;

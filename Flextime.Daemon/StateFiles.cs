@@ -92,23 +92,12 @@ public static class StateFiles
     /// <summary>Held while the pending marks file is read and rewritten.</summary>
     public static readonly string PauseMarkLockPath = Path.Combine(Folder, "pause-mark.lock");
 
-    public static void Write(string path, params string[] lines)
-    {
-        var directory = Path.GetDirectoryName(path);
-
-        if (!string.IsNullOrEmpty(directory))
-        {
-            PrivateFolder.Ensure(directory);
-        }
-
-        File.WriteAllLines(path, lines);
-    }
-
     /// <summary>
     /// Writes <paramref name="path"/> whole, through a temporary file
-    /// and one rename, for a file another process reads at any moment:
-    /// truncated first, as <see cref="Write"/> does, a reader could find
-    /// it empty, and an empty location.txt reads as off.
+    /// and one rename, for a file another process may read or write at
+    /// any moment: truncated first, a reader could find it empty (an
+    /// empty location.txt reads as off), and on Windows a second writer,
+    /// such as two syncs at once, was refused outright.
     /// </summary>
     /// <remarks>
     /// On Windows the rename replaces the file while <see cref="TryRead"/>

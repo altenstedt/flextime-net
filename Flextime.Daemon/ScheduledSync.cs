@@ -87,7 +87,7 @@ public static class ScheduledSync
     /// command; see <see cref="StateFiles.SyncRunPath"/>.
     /// </summary>
     public static void RecordRun(string path) =>
-        StateFiles.Write(path, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+        StateFiles.Replace(path, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// For a <see cref="Sync"/> made before the host: deciding whether to

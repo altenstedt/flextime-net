@@ -17,22 +17,22 @@ public class StateFilesTests : IDisposable
     }
 
     [Fact]
-    public void WriteAndReadRoundTrips()
+    public void ReplaceAndReadRoundTrips()
     {
         var path = Path.Combine(folder, "listen.txt");
 
-        StateFiles.Write(path, "Europe/Stockholm");
+        StateFiles.Replace(path, "Europe/Stockholm");
 
         Assert.Equal(new[] { "Europe/Stockholm" }, StateFiles.TryRead(path));
     }
 
     [Fact]
-    public void WriteReplacesPreviousContent()
+    public void ReplaceReplacesPreviousContent()
     {
         var path = Path.Combine(folder, "install.txt");
 
-        StateFiles.Write(path, "00:20:00", "2026-08-13");
-        StateFiles.Write(path, "00:10:00");
+        StateFiles.Replace(path, "00:20:00", "2026-08-13");
+        StateFiles.Replace(path, "00:10:00");
 
         Assert.Equal(new[] { "00:10:00" }, StateFiles.TryRead(path));
     }
@@ -44,11 +44,11 @@ public class StateFilesTests : IDisposable
     }
 
     [Fact]
-    public void WriteCreatesMissingDirectory()
+    public void ReplaceCreatesMissingDirectory()
     {
         var path = Path.Combine(folder, "missing", "listen.txt");
 
-        StateFiles.Write(path, "UTC");
+        StateFiles.Replace(path, "UTC");
 
         Assert.Equal(new[] { "UTC" }, StateFiles.TryRead(path));
     }
@@ -58,7 +58,7 @@ public class StateFilesTests : IDisposable
     {
         var path = Path.Combine(folder, "install.txt");
 
-        StateFiles.Write(path, "00:20:00");
+        StateFiles.Replace(path, "00:20:00");
 
         StateFiles.Delete(path);
         StateFiles.Delete(path);

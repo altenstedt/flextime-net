@@ -136,7 +136,7 @@ public class DaemonCommands(
 
                 // Publish the interval for the info command.  Trusted only
                 // while this process holds the sync lock.
-                StateFiles.Write(StateFiles.SyncPath, everyValue.Value.ToString());
+                StateFiles.Replace(StateFiles.SyncPath, everyValue.Value.ToString());
 
                 var version = VersionHelper.GetVersion();
 
@@ -428,7 +428,7 @@ public class DaemonCommands(
 
         // Publish the effective zone for the info command.  Trusted only
         // while this process holds the listen lock.
-        StateFiles.Write(StateFiles.ListenPath, timeZone ?? UserInputMonitor.GetTimeZoneInfo());
+        StateFiles.Replace(StateFiles.ListenPath, timeZone ?? UserInputMonitor.GetTimeZoneInfo());
 
         // Always there, but silent while location is off: it then only
         // reads the setting every tick, so turning location on needs no
@@ -446,7 +446,7 @@ public class DaemonCommands(
             LogSummaryInterval = interval,
             // Seen from use: in Hamburg, listen had moved to Berlin but
             // the info command still said Stockholm, from the start.
-            ZoneChanged = zone => StateFiles.Write(StateFiles.ListenPath, zone),
+            ZoneChanged = zone => StateFiles.Replace(StateFiles.ListenPath, zone),
             // Read every tick.  Anything wrong with the file reads as no
             // pause, said once in the log, so listen goes on measuring.
             PausedUntil = now => pauseReader.Check(now) is { State: PauseState.Paused, End: { } end } ? end : null,
@@ -464,7 +464,7 @@ public class DaemonCommands(
 
         if (!OperatingSystem.IsWindows())
         {
-            StateFiles.Write(StateFiles.SleepPath,
+            StateFiles.Replace(StateFiles.SleepPath,
                 noMeasureOnSleep ? "off" : monitor.WatchingSleep ? "on" : "failed");
         }
 

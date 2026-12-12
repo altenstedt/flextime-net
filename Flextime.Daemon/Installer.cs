@@ -121,7 +121,7 @@ public class Installer(DeviceCode deviceCode)
         {
             // Manifest for the info command; removed by uninstall.  A
             // fresh install starts the services, clearing any earlier stop.
-            StateFiles.Write(
+            StateFiles.Replace(
                 StateFiles.InstallPath,
                 every.ToString(),
                 DateOnly.FromDateTime(DateTime.Now).ToString("O"));
@@ -211,7 +211,7 @@ public class Installer(DeviceCode deviceCode)
         {
             // Marker for the info command; removed by start, install,
             // and uninstall.
-            StateFiles.Write(StateFiles.StopPath, DateOnly.FromDateTime(DateTime.Now).ToString("O"));
+            StateFiles.Replace(StateFiles.StopPath, DateOnly.FromDateTime(DateTime.Now).ToString("O"));
         }
 
         return result;
