@@ -96,13 +96,19 @@ internal sealed unsafe class WindowsSleepWatch : IAsyncDisposable
                 return 0;
             }
 
+            var display = type == PbtPowerSettingChange ? DisplayState(setting) : null;
+
             var measure = type switch
             {
                 PbtApmSuspend => watch.signals.OnSuspend(),
                 PbtApmResumeSuspend or PbtApmResumeAutomatic => Resumed(watch.signals),
-                PbtPowerSettingChange when DisplayState(setting) is { } state => watch.signals.OnDisplayState(state),
+                PbtPowerSettingChange when display is { } state => watch.signals.OnDisplayState(state),
                 _ => false,
             };
+
+            // What a Modern Standby laptop sends, and when, varies.
+            watch.logger.LogDebug("Power event 0x{Type:x}, display {Display}: {Action}.",
+                type, display?.ToString() ?? "-", measure ? "measure" : "no measurement");
 
             if (measure)
             {
