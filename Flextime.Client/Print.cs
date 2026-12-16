@@ -55,8 +55,10 @@ public class Print(Options options)
         return 0;
     }
 
-    // The same envelope `flextimed data --json` writes, so a script can read
-    // either one.  Measurements arrive sorted by timestamp from the reader.
+    // Raw days per computer, `{ items: [{ id, name, days }] }`.  This is not
+    // the envelope `flextimed data --json` writes: that one counts hours as
+    // the web does, and this one never uses the network.  Measurements
+    // arrive sorted by timestamp from the reader.
     private void WriteJson(
         SortedDictionary<DateOnly, (List<MeasurementWithZone> list, long hash)> byDates,
         MeasurementsFormatter formatter)
