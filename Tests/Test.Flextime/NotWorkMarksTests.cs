@@ -461,16 +461,27 @@ public class NotWorkMarksTests : IDisposable
         Assert.Equal([new MarkRange(0, 400)], marks.RangesOn(Monday));
     }
 
+    // A day's work with the given ranges of Monday marked, at a limit of
+    // ten minutes.
+    private static TimeSpan MarkedWork(DateTimeOffset[] timestamps, params MarkRange[] ranges) =>
+        DayCount.Day(
+            "Europe/Stockholm",
+            timestamps,
+            null,
+            10,
+            new Marks(new HashSet<DateOnly>(), new Dictionary<DateOnly, IReadOnlyList<MarkRange>> { [Monday] = ranges }),
+            AddedTime.Empty)!.Work;
+
     [Fact]
-    public void A_row_past_midnight_does_not_take_the_dates_early_ranges()
+    public void A_row_past_midnight_takes_the_dates_early_ranges()
     {
-        // 23:58 to 00:02, with the date's first five minutes marked.
+        // 23:58 to 00:02, with the date's first five minutes marked: the
+        // two minutes after midnight are on the date's early hours, as
+        // the web places them.
         var late = new DateTimeOffset(2026, 11, 16, 23, 58, 0, TimeSpan.FromHours(1));
         DateTimeOffset[] timestamps = [late, late.AddMinutes(1), late.AddMinutes(2), late.AddMinutes(3), late.AddMinutes(4)];
 
-        var overlap = Marks.Overlap(timestamps, _ => TimeSpan.FromMinutes(10), [new MarkRange(0, 300)], Monday);
-
-        Assert.Equal(TimeSpan.Zero, overlap);
+        Assert.Equal(TimeSpan.FromMinutes(2), MarkedWork(timestamps, new MarkRange(0, 300)));
     }
 
     [Fact]
@@ -481,11 +492,10 @@ public class NotWorkMarksTests : IDisposable
         var day = new DateTimeOffset(2026, 11, 16, 10, 0, 0, TimeSpan.FromHours(1));
         DateTimeOffset[] timestamps = [day, day.AddMinutes(1), day.AddMinutes(2), day.AddMinutes(30), day.AddMinutes(31)];
 
-        // Marked 10:01:30 to 10:31.
-        var overlap = Marks.Overlap(timestamps, _ => TimeSpan.FromMinutes(10),
-            [new MarkRange(10 * 3600 + 90, 10 * 3600 + 31 * 60)], new DateOnly(2026, 11, 16));
-
-        // Half of the second minute and the last minute; the gap was not work.
-        Assert.Equal(TimeSpan.FromSeconds(30 + 60), overlap);
+        // Marked 10:01:30 to 10:31: half of the second minute and the
+        // last minute come out of three; the gap was not work.
+        Assert.Equal(
+            TimeSpan.FromSeconds(180 - 30 - 60),
+            MarkedWork(timestamps, new MarkRange(10 * 3600 + 90, 10 * 3600 + 31 * 60)));
     }
 }

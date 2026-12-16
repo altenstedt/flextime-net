@@ -15,11 +15,18 @@ public sealed record CountedDay(
     bool NotWork);
 
 /// <summary>
+/// The first and last measurement of a date on every computer, which
+/// the time added by hand is anchored at when only some are counted.
+/// </summary>
+public readonly record struct DayEdges(DateTimeOffset First, DateTimeOffset Last);
+
+/// <summary>
 /// The web client's arithmetic for one day, shared by the commands that
 /// must give the numbers the user read there.  The steps are the web's,
-/// in its order: the idle profile the day runs on, the measured work at
-/// that profile, the time marked as not work taken out after bridging,
-/// and the time added by hand counted last, outside every block.
+/// in its order: the idle profile the day runs on, the measured blocks
+/// bridged at that profile, the time added by hand joined to them as
+/// more activity and bridged again, and the time marked as not work
+/// taken out of the whole.
 /// </summary>
 public static class DayCount
 {
@@ -56,46 +63,6 @@ public static class DayCount
             .ToArray();
 
     /// <summary>
-    /// The measured work of a row, less what is marked as not work, or
-    /// none for a day marked whole.  Null for a row the web does not
-    /// list: one with fewer than two measurements.
-    /// </summary>
-    public static TimeSpan? Measured(
-        IReadOnlyList<DateTimeOffset> timestamps,
-        Func<DateTimeOffset, TimeSpan> limitAt,
-        Marks marks,
-        DateOnly date)
-    {
-        if (timestamps.Count < 2)
-        {
-            return null;
-        }
-
-        if (marks.IsMarked(date))
-        {
-            return TimeSpan.Zero;
-        }
-
-        // Inclusive: a gap counts as work when it is no longer than the
-        // limit in force where it begins, as in the web.
-        var work = TimeSpan.Zero;
-
-        for (var i = 1; i < timestamps.Count; i++)
-        {
-            var gap = timestamps[i] - timestamps[i - 1];
-
-            if (gap <= limitAt(timestamps[i - 1]))
-            {
-                work += gap;
-            }
-        }
-
-        var marked = Marks.Overlap(timestamps, limitAt, marks.RangesOn(date), date);
-
-        return work > marked ? work - marked : TimeSpan.Zero;
-    }
-
-    /// <summary>
     /// The measurements bridged where a gap is no longer than the limit
     /// in force where it begins: the web's blocks, in Unix seconds.
     /// </summary>
@@ -125,7 +92,9 @@ public static class DayCount
     /// <summary>
     /// One row of the web's day list.  The timestamps are one item of
     /// the server's answer, read in its zone; null when the web would
-    /// not list it.
+    /// not list it.  <paramref name="edges"/> is the date on every
+    /// computer, for a count of only some of them; without it the
+    /// timestamps' own first and last are the day's.
     /// </summary>
     public static CountedDay? Day(
         string zoneName,
@@ -133,7 +102,8 @@ public static class DayCount
         IdlePolicy? policy,
         int flat,
         Marks marks,
-        AddedTime added)
+        AddedTime added,
+        DayEdges? edges = null)
     {
         if (timestamps.Count < 2)
         {
@@ -148,44 +118,77 @@ public static class DayCount
         DateTimeOffset At(double seconds) =>
             TimeZoneInfo.ConvertTime(DateTimeOffset.UnixEpoch.AddSeconds(seconds), zone);
 
+        // Time added by hand is more activity, from the user rather than
+        // a computer: its pieces join the measured blocks, and a gap
+        // beside one is bridged as any other gap is.  With no added time
+        // the blocks are the measured ones, and so is the work.
+        var measured = Blocks(timestamps, limitAt);
+        var declared = AddedTime.Spans(
+            measured, edges?.First ?? timestamps[0], edges?.Last ?? timestamps[^1], added.On(date));
+        var blocks = Combine(measured, declared, seconds => limitAt(At(seconds)));
+        var custom = own || declared.Count > 0;
+
         // A day marked whole keeps its row and its range, and counts
-        // nothing, the added time included.  Only its own profile makes
-        // it custom then: the web adds no time to it to show a dot for.
+        // nothing, the added time included.
         if (marks.IsMarked(date))
         {
-            return new CountedDay(date, zoneName, timestamps[0], timestamps[^1], TimeSpan.Zero, own, true);
+            return new CountedDay(date, zoneName, At(blocks[0].Start), At(blocks[^1].End), TimeSpan.Zero, custom, true);
         }
 
-        var work = Measured(timestamps, limitAt, marks, date)!.Value;
-        var blocks = Blocks(timestamps, limitAt);
-
-        // With marked time the range runs over what is left, as the
-        // web's row prints it; a day with nothing left keeps its whole
-        // range rather than lose its times.
+        // The work is what is left of the blocks once the marked ranges
+        // are cut out, the added time with the rest.  The range runs over
+        // what is left too, as the web's row prints it; a day with
+        // nothing left keeps its whole range rather than lose its times.
         var left = Unmarked(blocks, marks.RangesOn(date), seconds => At(seconds).TimeOfDay.TotalSeconds);
-        var from = left.Count > 0 ? left[0].Start : Seconds(timestamps[0]);
-        var to = left.Count > 0 ? left[^1].End : Seconds(timestamps[^1]);
+        var work = TimeSpan.FromSeconds(left.Sum(block => block.End - block.Start));
+        var from = left.Count > 0 ? left[0].Start : blocks[0].Start;
+        var to = left.Count > 0 ? left[^1].End : blocks[^1].End;
 
-        // Time added by hand widens the range and counts as work.
-        var declared = AddedTime.Spans(timestamps, limitAt, added.On(date));
+        return new CountedDay(date, zoneName, At(from), At(to), work, custom, false);
+    }
 
-        foreach (var span in declared)
+    /// <summary>
+    /// The measured blocks and the added pieces as one day: their union,
+    /// with every gap left bridged where it is no longer than the limit
+    /// in force where it begins, as the measurements were.  A gap
+    /// between two measured blocks was too long before and stays so.
+    /// </summary>
+    private static List<(double Start, double End)> Combine(
+        List<(double Start, double End)> measured,
+        List<(double Start, double End)> declared,
+        Func<double, TimeSpan> limitAt)
+    {
+        if (declared.Count == 0)
         {
-            from = Math.Min(from, span.Start);
-            to = Math.Max(to, span.End);
-            work += TimeSpan.FromSeconds(span.End - span.Start);
+            return measured;
         }
 
-        return new CountedDay(date, zoneName, At(from), At(to), work, own || declared.Count > 0, false);
+        var combined = new List<(double Start, double End)>();
+
+        foreach (var block in measured.Concat(declared).OrderBy(block => block.Start).ThenBy(block => block.End))
+        {
+            // Overlapping pieces have a gap below zero, within any limit.
+            if (combined.Count > 0 && block.Start - combined[^1].End <= limitAt(combined[^1].End).TotalSeconds)
+            {
+                combined[^1] = (combined[^1].Start, Math.Max(combined[^1].End, block.End));
+            }
+            else
+            {
+                combined.Add(block);
+            }
+        }
+
+        return combined;
     }
 
     private static double Seconds(DateTimeOffset timestamp) => (timestamp - DateTimeOffset.UnixEpoch).TotalSeconds;
 
     /// <summary>
     /// The blocks with the marked ranges cut out, as the web's
-    /// <c>unmarked</c> leaves them for the row's range.  A block is
-    /// placed at its start's time of day plus its length, as the web
-    /// places it; a block of one sample is marked whole or not at all.
+    /// <c>unmarked</c> leaves them.  A block is placed at its start's
+    /// time of day plus its length, as the web places it, so a block
+    /// that begins after midnight is on the date's early hours; a block
+    /// of one sample is marked whole or not at all.
     /// </summary>
     private static List<(double Start, double End)> Unmarked(
         List<(double Start, double End)> blocks,
@@ -217,14 +220,21 @@ public static class DayCount
                 continue;
             }
 
-            foreach (var range in ranges)
+            // A block that runs across midnight ends past 24 hours; its
+            // part after midnight is on the date's early hours too, as a
+            // block that began there would be, so the ranges are tried
+            // there a day later as well.
+            for (var shift = 0.0; shift < end; shift += 86_400)
             {
-                var from = Math.Max(start, range.From);
-                var to = Math.Min(end, range.To);
-
-                if (to > from)
+                foreach (var range in ranges)
                 {
-                    spans.Add((block.Start + from - start, block.Start + to - start));
+                    var from = Math.Max(start, range.From + shift);
+                    var to = Math.Min(end, range.To + shift);
+
+                    if (to > from)
+                    {
+                        spans.Add((block.Start + from - start, block.Start + to - start));
+                    }
                 }
             }
         }

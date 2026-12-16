@@ -132,9 +132,29 @@ public class DataTests
 
         Assert.True(day.NotWork);
         Assert.Equal(TimeSpan.Zero, day.Work);
-        Assert.False(day.Custom);
-        Assert.Equal("08:00", Time(day.Start));
+
+        // The added time is part of the day, marked with the rest: the
+        // day keeps its dot and its range runs from it.
+        Assert.True(day.Custom);
+        Assert.Equal("07:00", Time(day.Start));
         Assert.Equal("17:00", Time(day.End));
+    }
+
+    [Fact]
+    public void A_marked_range_takes_out_added_time_and_the_range_with_it()
+    {
+        // Started at 07:00, and 07:00 to 08:30 marked.
+        var marks = new Marks(new HashSet<DateOnly>(), new Dictionary<DateOnly, IReadOnlyList<MarkRange>>
+        {
+            [Monday] = [new MarkRange(7 * 3600, 8 * 3600 + 1800)],
+        });
+        var added = Added(Monday, new AddedDay(7 * 3600, null, []));
+
+        var day = Assert.Single(Count([Item(Minutes(Monday, (8, 0), (17, 0)))], marks: marks, added: added));
+
+        Assert.Equal("08:30", Time(day.Start));
+        Assert.Equal(TimeSpan.FromHours(8.5), day.Work);
+        Assert.True(day.Custom);
     }
 
     [Fact]
@@ -387,13 +407,15 @@ public class DataTests
     {
         public List<string> Asked { get; } = [];
 
+        public Dictionary<string, string> Answers { get; } = answers;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!.PathAndQuery;
 
             Asked.Add(uri);
 
-            return Task.FromResult(answers.TryGetValue(uri, out var body)
+            return Task.FromResult(Answers.TryGetValue(uri, out var body)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
         }
@@ -457,6 +479,44 @@ public class DataTests
     }
 
     [Fact]
+    public async Task Load_anchors_added_time_at_every_computers_day_when_counting_one()
+    {
+        // This computer, a1, from 13:00 to 17:00; b2 from 08:00 to 12:00.
+        // Started at 07:00 runs to b2's first minute, not to a1's.
+        long[] here = Minutes(Monday, (13, 0), (17, 0));
+        long[] there = Minutes(Monday, (8, 0), (12, 0));
+        var api = new FakeApi(Answers("id=a1", Items(here)));
+
+        api.Answers["/ids?api-version=1.10&id=a1&id=b2&from=2026-11-01&before=2026-12-01"] = Items([.. there, .. here]);
+
+        var data = await Create(api).Load(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), [], false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, api.Asked.Count(uri => uri.StartsWith("/ids?")));
+        Assert.Equal("07:00", Time(data!.Days[0].Start));
+        Assert.Equal(TimeSpan.FromHours(5), data.Days[0].Work);
+    }
+
+    [Fact]
+    public async Task Load_asks_once_when_nothing_needs_an_anchor()
+    {
+        // Every computer chosen, or one with no Started or Ended in the
+        // window: the chosen computers' answer is enough.
+        var all = new FakeApi(Answers("id=a1&id=b2", Items()));
+
+        await Create(all).Load(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), ["a1", "b2"], false, TestContext.Current.CancellationToken);
+
+        var items = JsonSerializer.Serialize(
+            new DeltaZonesDataContract([], JsonDocument.Parse("[]").RootElement),
+            DataSourceGenerationContext.Default.DeltaZonesDataContract);
+        var one = new FakeApi(Answers("id=a1", items));
+
+        await Create(one).Load(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), [], false, TestContext.Current.CancellationToken);
+
+        Assert.Single(all.Asked, uri => uri.StartsWith("/ids?"));
+        Assert.Single(one.Asked, uri => uri.StartsWith("/ids?"));
+    }
+
+    [Fact]
     public async Task Load_refuses_days_without_marks_or_added_time()
     {
         // An answer of 1.9's shape would count every marked day in full.
@@ -483,6 +543,10 @@ public class DataTests
     public async Task Load_takes_this_computer_by_default_and_all_when_asked()
     {
         var here = new FakeApi(Answers("id=a1", Items()));
+
+        // The window holds a Started, so this computer's day is anchored
+        // at every computer's.
+        here.Answers["/ids?api-version=1.10&id=a1&id=b2&from=2026-11-01&before=2026-12-01"] = Items();
 
         var mine = await Create(here).Load(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), [], false, TestContext.Current.CancellationToken);
 

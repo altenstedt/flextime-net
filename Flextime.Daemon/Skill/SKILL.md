@@ -29,7 +29,9 @@ All of these only read.
     minutes, not months: use `--month` for months.
   - Computers: `-c id,id`, or `--all-computers`.  The default is this
     computer.  The computers chosen are merged: time on two at once counts
-    once.
+    once.  Time added by hand belongs to the user, not to a computer: it
+    counts whichever computers are chosen, and an added start or end runs
+    to the day's first or last minute on any of them.
   - `--hide-not-work` leaves out days marked as not work.
 - `flextimed export -o - --month 2026-11` writes the raw measurements and the
   user's settings as one JSON document.  Without a range it holds the whole
@@ -62,7 +64,7 @@ Without `--json`, data prints a table for people; parse only the JSON.
   the exact sum.  Do the same, and totals will match the web.
 - `start` and `end` are the first and last minute counted, in the day's own
   zone, including time the user added by hand.  On a day marked whole as
-  not work, they are the first and last minute measured.
+  not work, they are the first and last minute, marked or not.
 - `custom` means the user changed the day: its own idle profile, or time
   added by hand.
 - `notWork` means the whole day is marked as not work; its `work` is zero.
@@ -72,10 +74,11 @@ Without `--json`, data prints a table for people; parse only the JSON.
 
 How `work` is counted: a gap in use shorter than the idle limit still counts
 as work, a longer one does not.  The user sets the limit per weekday, or for
-a single day, as an idle profile in the web app.  Days and ranges marked as
-not work are taken out, and time added by hand is put in.  All of this is
-already applied: never recompute hours from the raw timestamps, the numbers
-would not match what the user sees.
+a single day, as an idle profile in the web app.  Time added by hand counts
+as if it was measured: a short gap beside it counts as work too.  Days and
+ranges marked as not work are taken out, added time included.  All of this
+is already applied: never recompute hours from the raw timestamps, the
+numbers would not match what the user sees.
 
 ## export
 

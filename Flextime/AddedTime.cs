@@ -11,9 +11,10 @@ namespace Flextime;
 public sealed record AddedDay(double? Started, double? Ended, IReadOnlyList<MarkRange> Ranges);
 
 /// <summary>
-/// The time added by hand, per day.  The web counts it as work whatever
-/// the idle limit, so a sum that left it out would disagree with the
-/// day the user read there.
+/// The time added by hand, per day.  It counts as measured time does: it
+/// joins the day's blocks, the idle limit bridges the gaps beside it, and
+/// a mark takes it out.  A sum that left it out would disagree with the
+/// day the user read in the web.
 /// </summary>
 public sealed class AddedTime(IReadOnlyDictionary<DateOnly, AddedDay> days)
 {
@@ -105,61 +106,54 @@ public sealed class AddedTime(IReadOnlyDictionary<DateOnly, AddedDay> days)
             : throw new IdlePolicyException($"The added time on {name} is not a shape this version knows.");
 
     /// <summary>
-    /// The time added to a day, as the web counts it: the sum of
-    /// <see cref="Spans"/>.
-    /// </summary>
-    public static TimeSpan Declared(
-        IReadOnlyList<DateTimeOffset> timestamps,
-        Func<DateTimeOffset, TimeSpan> limitAt,
-        AddedDay? day) =>
-        TimeSpan.FromSeconds(Spans(timestamps, limitAt, day).Sum(span => span.End - span.Start));
-
-    /// <summary>
-    /// The stretches added to a day, in Unix seconds, as the web's
-    /// declaredSpans finds them: a started time before the first
-    /// measurement adds the time up to it, an ended time after the last
-    /// adds the time from it, and a range adds only what lies outside
-    /// the measured blocks and the time already added, so no second
-    /// counts twice.  The blocks are the measurements bridged where the
-    /// gap is no longer than the limit in force where it begins, as for
-    /// the work.
+    /// The pieces added to a day, in Unix seconds, as the web's
+    /// declaredSpans finds them: a started time before the day's first
+    /// measurement adds the time up to it, an ended time after its last
+    /// adds the time from it, and a range adds only what lies outside the
+    /// measured blocks and the pieces already added, so no second counts
+    /// twice.  The blocks are the measured ones, bridged at the day's
+    /// limit and before any mark, never the day with the added time in
+    /// it: a range edited in place must be cut against what was measured,
+    /// not against itself.
     /// </summary>
     /// <remarks>
-    /// All of it lies outside every block, so a marked range never
-    /// takes any of it away; only a day marked whole does, and that is
-    /// the caller's to leave out.  Seconds of the day become instants
-    /// from the day's first measurement, as the web places them, so a
-    /// day that crosses a change to or from summer time can land an
-    /// hour off.
+    /// <paramref name="first"/> and <paramref name="last"/> are the raw
+    /// first and last measurement, before marks and bridging, so a marked
+    /// first block still ends Started where it began.  The caller passes
+    /// the day of every computer here when it counts only some of them,
+    /// since added time belongs to the user and not to a computer.
+    /// Seconds of the day become instants from <paramref name="first"/>,
+    /// as the web places them, so a day that crosses a change to or from
+    /// summer time can land an hour off.
     /// </remarks>
     public static List<(double Start, double End)> Spans(
-        IReadOnlyList<DateTimeOffset> timestamps,
-        Func<DateTimeOffset, TimeSpan> limitAt,
+        IReadOnlyList<(double Start, double End)> blocks,
+        DateTimeOffset first,
+        DateTimeOffset last,
         AddedDay? day)
     {
-        if (day == null || timestamps.Count == 0)
+        if (day == null)
         {
             return [];
         }
 
         static double Instant(DateTimeOffset timestamp) => (timestamp - DateTimeOffset.UnixEpoch).TotalSeconds;
 
-        var start = Instant(timestamps[0]);
-        var end = Instant(timestamps[^1]);
-        var first = timestamps[0].TimeOfDay.TotalSeconds;
-        var last = first + end - start;
+        var start = Instant(first);
+        var end = Instant(last);
+        var firstOfDay = first.TimeOfDay.TotalSeconds;
+        var lastOfDay = firstOfDay + end - start;
 
-        double At(double seconds) => start + seconds - first;
+        double At(double seconds) => start + seconds - firstOfDay;
 
-        var blocks = DayCount.Blocks(timestamps, limitAt);
         var spans = new List<(double Start, double End)>();
 
-        if (day.Started is { } started && started < first)
+        if (day.Started is { } started && started < firstOfDay)
         {
             spans.Add((At(Math.Max(0, started)), start));
         }
 
-        if (day.Ended is { } ended && ended > last)
+        if (day.Ended is { } ended && ended > lastOfDay)
         {
             spans.Add((end, At(Math.Min(Day, ended))));
         }

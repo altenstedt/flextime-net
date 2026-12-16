@@ -97,58 +97,6 @@ public sealed class Marks(IReadOnlySet<DateOnly> days, IReadOnlyDictionary<DateO
 
         return merged;
     }
-
-    /// <summary>
-    /// The part of a day's work that falls in <paramref name="ranges"/>.
-    /// Work is the gaps between measurements no longer than the limit in
-    /// force where each begins; the marks take their overlap out after
-    /// that, so marking never changes which gaps count.  Each gap is
-    /// placed at its start's time of day plus its length, as the web
-    /// places a block, counted from the start of <paramref name="date"/>:
-    /// a row that runs past midnight places its last gaps past 24 hours,
-    /// where no range of the date reaches, rather than on the date's own
-    /// early hours.
-    /// </summary>
-    public static TimeSpan Overlap(
-        IReadOnlyList<DateTimeOffset> timestamps,
-        Func<DateTimeOffset, TimeSpan> limitAt,
-        IReadOnlyList<MarkRange> ranges,
-        DateOnly date)
-    {
-        if (ranges.Count == 0)
-        {
-            return TimeSpan.Zero;
-        }
-
-        var seconds = 0.0;
-
-        for (var i = 1; i < timestamps.Count; i++)
-        {
-            var diff = timestamps[i] - timestamps[i - 1];
-
-            if (diff > limitAt(timestamps[i - 1]))
-            {
-                continue;
-            }
-
-            var at = timestamps[i - 1];
-            var days = DateOnly.FromDateTime(at.DateTime).DayNumber - date.DayNumber;
-            var start = at.TimeOfDay.TotalSeconds + days * 86_400.0;
-            var end = start + diff.TotalSeconds;
-
-            foreach (var range in ranges)
-            {
-                var overlap = Math.Min(end, range.To) - Math.Max(start, range.From);
-
-                if (overlap > 0)
-                {
-                    seconds += overlap;
-                }
-            }
-        }
-
-        return TimeSpan.FromSeconds(seconds);
-    }
 }
 
 /// <summary>Part of a day, in seconds of the day.</summary>

@@ -22,7 +22,13 @@ public class AddedTimeTests
 
     private static AddedTime Decode(string json) => AddedTime.Decode(JsonDocument.Parse(json).RootElement);
 
-    private static TimeSpan Declared(AddedDay day) => AddedTime.Declared(Timestamps, FiveMinutes, day);
+    // The time a day's added pieces cover, cut against its measured
+    // blocks at the limit given.
+    private static TimeSpan Declared(DateTimeOffset[] timestamps, Func<DateTimeOffset, TimeSpan> limitAt, AddedDay? day) =>
+        TimeSpan.FromSeconds(AddedTime.Spans(DayCount.Blocks(timestamps, limitAt), timestamps[0], timestamps[^1], day)
+            .Sum(span => span.End - span.Start));
+
+    private static TimeSpan Declared(AddedDay day) => Declared(Timestamps, FiveMinutes, day);
 
     private static AddedDay Ranges(params (double From, double To)[] ranges) =>
         new(null, null, ranges.Select(range => new MarkRange(range.From, range.To)).ToList());
@@ -65,8 +71,8 @@ public class AddedTimeTests
         DateTimeOffset[] timestamps = [start, start.AddMinutes(10), start.AddMinutes(11)];
         var day = Ranges((8 * 3600, 8 * 3600 + 600));
 
-        Assert.Equal(TimeSpan.FromMinutes(10), AddedTime.Declared(timestamps, FiveMinutes, day));
-        Assert.Equal(TimeSpan.Zero, AddedTime.Declared(timestamps, _ => TimeSpan.FromMinutes(15), day));
+        Assert.Equal(TimeSpan.FromMinutes(10), Declared(timestamps, FiveMinutes, day));
+        Assert.Equal(TimeSpan.Zero, Declared(timestamps, _ => TimeSpan.FromMinutes(15), day));
     }
 
     [Fact]
@@ -78,12 +84,12 @@ public class AddedTimeTests
         var first = TimeZoneInfo.ConvertTime(new DateTimeOffset(2026, 11, 20, 7, 7, 0, TimeSpan.Zero), zone);
         DateTimeOffset[] timestamps = [first, first.AddMinutes(1)];
 
-        Assert.Equal(TimeSpan.FromMinutes(22), AddedTime.Declared(timestamps, FiveMinutes, new AddedDay(27_900, null, [])));
+        Assert.Equal(TimeSpan.FromMinutes(22), Declared(timestamps, FiveMinutes, new AddedDay(27_900, null, [])));
     }
 
     [Fact]
     public void No_added_time_adds_nothing() =>
-        Assert.Equal(TimeSpan.Zero, AddedTime.Declared(Timestamps, FiveMinutes, null));
+        Assert.Equal(TimeSpan.Zero, Declared(Timestamps, FiveMinutes, null));
 
     // An item of the server's days, with the added row only.
     private static string Day(string date, string value) =>

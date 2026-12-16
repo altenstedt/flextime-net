@@ -30,8 +30,9 @@ public class PrintData(
 
         The computers chosen are merged into one day list, as the web app shows
         them: time on two computers at once counts once.  Each day applies its
-        idle profile, leaves out time marked as not work, and counts time you
-        added by hand.  Work, start and end match the web's day rows.
+        idle profile, counts time you added by hand as it counts measured time,
+        and leaves out time marked as not work.  Work, start and end match the
+        web's day rows.
 
         For your raw measurements and settings, use export.
         """;
@@ -178,9 +179,72 @@ public class PrintData(
             cancellationToken);
 
         var (marks, added) = ReadDays(zones?.Days);
-        var days = Count(zones?.Items ?? [], profiles.Value, marks, added, from, to);
+        var edges = await AllComputerEdges(known.Select(item => item.Id).ToList(), targets, added, from, to, cancellationToken);
+        var days = Count(zones?.Items ?? [], profiles.Value, marks, added, from, to, edges);
 
         return new DataDataContract(targets.ToArray(), days);
+    }
+
+    /// <summary>
+    /// The first and last measurement of each date on every computer,
+    /// when fewer than all are counted, or null when the count needs
+    /// none.  Time added by hand belongs to the user, not to a computer:
+    /// Started and Ended run to the day's first and last activity on any
+    /// of them, as in the web, so a day counted on one computer does not
+    /// grow by the hours worked on another.  That takes one more request,
+    /// for all the computers, made only when the window holds a Started
+    /// or an Ended; ranges are taken as written and need no anchor.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<DateOnly, DayEdges>?> AllComputerEdges(
+        IReadOnlyList<string> known,
+        IReadOnlyList<DataComputerDataContract> targets,
+        AddedTime added,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken)
+    {
+        var chosen = targets.Select(item => item.Id).ToHashSet();
+
+        if (known.All(chosen.Contains)
+            || !added.Days.Any(day => day.Key >= from && day.Key <= to && (day.Value.Started != null || day.Value.Ended != null)))
+        {
+            return null;
+        }
+
+        var all = await httpClient.GetFromJsonAsync(
+            IdsUri(known, from, to),
+            DataSourceGenerationContext.Default.DeltaZonesDataContract,
+            cancellationToken);
+
+        return Edges(all?.Items ?? []);
+    }
+
+    /// <summary>
+    /// The first and last measurement of each date in the server's items,
+    /// read in each item's zone, for the dates the web would list.
+    /// </summary>
+    public static Dictionary<DateOnly, DayEdges> Edges(IEnumerable<DeltaZoneDataContract> items)
+    {
+        var edges = new Dictionary<DateOnly, DayEdges>();
+
+        foreach (var item in items)
+        {
+            // A zone this machine cannot resolve is skipped, and said so,
+            // where the chosen computers' own item is counted.
+            if (!TimeZones.TryGet(item.Zone, out var zone))
+            {
+                continue;
+            }
+
+            var timestamps = DayCount.Read(Timestamps(item.Deltas ?? []), zone);
+
+            if (timestamps.Length >= 2)
+            {
+                edges[DateOnly.FromDateTime(timestamps[0].Date)] = new DayEdges(timestamps[0], timestamps[^1]);
+            }
+        }
+
+        return edges;
     }
 
     /// <summary>
@@ -227,8 +291,13 @@ public class PrintData(
     /// <summary>
     /// The web's day rows for the server's items, oldest first.  Each
     /// item is a row of its own, as in the web.  A date with time added
-    /// by hand and nothing measured has no item, and so no row, as in
-    /// the web.
+    /// by hand and nothing measured on the chosen computers has no item,
+    /// and so no row, as in the web, even when another computer was in
+    /// use that day.  <paramref name="edges"/> anchors the added time at
+    /// every computer's day, for a count of only some; a long idle limit
+    /// can then bridge from Started to activity on another computer
+    /// rather than on these, which is accepted: it takes a limit as long
+    /// as the gap, on a day worked on two computers.
     /// </summary>
     public static DataDayDataContract[] Count(
         IEnumerable<DeltaZoneDataContract> items,
@@ -236,7 +305,8 @@ public class PrintData(
         Marks marks,
         AddedTime added,
         DateOnly from,
-        DateOnly to)
+        DateOnly to,
+        IReadOnlyDictionary<DateOnly, DayEdges>? edges = null)
     {
         var days = new List<CountedDay>();
 
@@ -250,7 +320,13 @@ public class PrintData(
                 continue;
             }
 
-            var day = DayCount.Day(item.Zone, DayCount.Read(Timestamps(item.Deltas ?? []), zone), policy, DayCount.DefaultIdle, marks, added);
+            var timestamps = DayCount.Read(Timestamps(item.Deltas ?? []), zone);
+            DayEdges? anchor = timestamps.Length > 0 && edges != null
+                               && edges.TryGetValue(DateOnly.FromDateTime(timestamps[0].Date), out var found)
+                ? found
+                : null;
+
+            var day = DayCount.Day(item.Zone, timestamps, policy, DayCount.DefaultIdle, marks, added, anchor);
 
             // The server's window is by the date stored, the range here
             // by the date the day is filed under; they agree, and this
