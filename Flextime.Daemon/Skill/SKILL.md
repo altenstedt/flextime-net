@@ -95,7 +95,21 @@ the day in the day's own zone.  A range limits the activity and `days`;
 profiles and place names are always whole.
 
 Use export for questions data cannot answer, such as when in the day the
-computer is used, or how long the breaks are.
+computer is used, or how long the breaks are.  Its activity is raw: one
+list per computer, not merged, with no idle limit, marks or added time
+applied.  To find breaks as the web app does:
+
+- Merge the chosen computers' timestamps, and join them into blocks at the
+  day's idle limit: a gap no longer than the limit where it starts is no
+  break.  The limit comes from the day's profile in `settings`, which may
+  hold an older version for past dates; if you cannot tell which applies,
+  say the break is approximate.
+- Time added by hand is a block too: `started` runs to the day's first
+  timestamp, `ended` from its last, and `ranges` as given.  A gap it covers
+  is no break.  Time marked as not work is a gap.
+- Lunch is the gap of 20 minutes or more that starts between 10:30 and
+  14:00, the one starting nearest noon.  A day without one had no lunch
+  break.
 
 ## Rules
 
