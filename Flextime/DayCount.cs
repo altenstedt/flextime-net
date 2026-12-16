@@ -220,21 +220,17 @@ public static class DayCount
                 continue;
             }
 
-            // A block that runs across midnight ends past 24 hours; its
-            // part after midnight is on the date's early hours too, as a
-            // block that began there would be, so the ranges are tried
-            // there a day later as well.
-            for (var shift = 0.0; shift < end; shift += 86_400)
+            // A block that runs across midnight ends past 24 hours, where
+            // no range of the date reaches, so its part after midnight is
+            // never marked; the web places it the same way.
+            foreach (var range in ranges)
             {
-                foreach (var range in ranges)
-                {
-                    var from = Math.Max(start, range.From + shift);
-                    var to = Math.Min(end, range.To + shift);
+                var from = Math.Max(start, range.From);
+                var to = Math.Min(end, range.To);
 
-                    if (to > from)
-                    {
-                        spans.Add((block.Start + from - start, block.Start + to - start));
-                    }
+                if (to > from)
+                {
+                    spans.Add((block.Start + from - start, block.Start + to - start));
                 }
             }
         }

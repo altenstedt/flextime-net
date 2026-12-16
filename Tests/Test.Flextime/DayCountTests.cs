@@ -129,16 +129,35 @@ public class DayCountTests
     }
 
     [Fact]
-    public void S7_a_mark_on_the_early_hours_takes_the_time_past_midnight()
+    public void S7_a_block_across_midnight_is_not_marked_on_the_early_hours()
     {
+        // 20:00 to 00:40 in one block, placed from 20:00 on past 24 hours,
+        // as the web places it: 00:00 to 01:00 marked takes nothing.
         var timestamps = Minutes(At(Date, 20), At(Date.AddDays(1), 0, 40)).ToArray();
 
-        var whole = Day(timestamps);
         var marked = Day(timestamps, marks: Marked(new MarkRange(0, 3600)));
 
-        Assert.Equal(new TimeSpan(4, 40, 0), whole.Work);
-        Assert.Equal(TimeSpan.FromMinutes(40), whole.Work - marked.Work);
-        Assert.Equal(At(Date.AddDays(1), 0), marked.End);
+        Assert.Equal(new TimeSpan(4, 40, 0), Day(timestamps).Work);
+        Assert.Equal(new TimeSpan(4, 40, 0), marked.Work);
+    }
+
+    [Fact]
+    public void S7_a_block_after_midnight_is_marked_on_the_early_hours()
+    {
+        // 20:00 to 23:30, then a block of its own from 00:10 to 00:40:
+        // it begins on the date's early hours, so 00:10 to 00:40 marked
+        // takes it out, as in the web.
+        DateTimeOffset[] timestamps =
+        [
+            .. Minutes(At(Date, 20), At(Date, 23, 30)),
+            .. Minutes(At(Date.AddDays(1), 0, 10), At(Date.AddDays(1), 0, 40)),
+        ];
+
+        var whole = Day(timestamps);
+        var marked = Day(timestamps, marks: Marked(new MarkRange(600, 2400)));
+
+        Assert.Equal(TimeSpan.FromMinutes(30), whole.Work - marked.Work);
+        Assert.Equal(At(Date, 23, 30), marked.End);
     }
 
     [Fact]

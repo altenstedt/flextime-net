@@ -473,15 +473,15 @@ public class NotWorkMarksTests : IDisposable
             AddedTime.Empty)!.Work;
 
     [Fact]
-    public void A_row_past_midnight_takes_the_dates_early_ranges()
+    public void A_block_across_midnight_does_not_take_the_dates_early_ranges()
     {
-        // 23:58 to 00:02, with the date's first five minutes marked: the
-        // two minutes after midnight are on the date's early hours, as
-        // the web places them.
+        // 23:58 to 00:02 in one block, with the date's first five minutes
+        // marked: the block is placed from 23:58 on, past 24 hours, as
+        // the web places it, and nothing of it is marked.
         var late = new DateTimeOffset(2026, 11, 16, 23, 58, 0, TimeSpan.FromHours(1));
         DateTimeOffset[] timestamps = [late, late.AddMinutes(1), late.AddMinutes(2), late.AddMinutes(3), late.AddMinutes(4)];
 
-        Assert.Equal(TimeSpan.FromMinutes(2), MarkedWork(timestamps, new MarkRange(0, 300)));
+        Assert.Equal(TimeSpan.FromMinutes(4), MarkedWork(timestamps, new MarkRange(0, 300)));
     }
 
     [Fact]
